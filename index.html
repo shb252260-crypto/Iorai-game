@@ -98,6 +98,7 @@ input::placeholder{letter-spacing:0;font-weight:600;color:#6b7a99}
 
 <div id="rot">📱↻<br>ফোনটা আড়াআড়ি (ল্যান্ডস্কেপ) করে ধরো</div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 (() => {
 'use strict';
@@ -170,7 +171,9 @@ function onState(m) {
   for (const e of m.ev) {
     spark(e.x, 385 - e.y - 85, e.b ? '#bfe3ff' : '#ffd166', e.b ? 5 : 14);
     shake = e.b ? 2 : (e.k === 'kick' ? 9 : 5);
-    beep(e.b ? 300 : (e.k === 'kick' ? 110 : 150), .09, 'square', .09);
+    words.push({ txt: e.b ? 'ঠং!' : (e.k === 'kick' ? ['ধড়াম!', 'ঢিশুম!'] : ['ধুম!', 'ঠাস!'])[Math.random() * 2 | 0], x: e.x, y: 385 - e.y - 175, l: .7, a: (Math.random() - .5) * .4, b: e.b });
+    thud(e.b ? 2200 : (e.k === 'kick' ? 500 : 1100), e.b ? .08 : (e.k === 'kick' ? .28 : .16));
+    beep(e.b ? 900 : (e.k === 'kick' ? 110 : 150), .09, 'square', .09);
     if (e.i === me && !e.b && navigator.vibrate) navigator.vibrate(35);
   }
   if (m.ph === 'match') {
@@ -197,6 +200,18 @@ function beep(freq, dur, type, vol) {
     g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + dur);
     o.connect(g); g.connect(AC.destination); o.start(); o.stop(AC.currentTime + dur);
   } catch (e) { /* শব্দ না হলেও ক্ষতি নেই */ }
+}
+
+// ধুমধাক আওয়াজ: ছোট নয়েজের ঝাপটা
+function thud(freq, dur) {
+  try {
+    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+    const n = AC.sampleRate * dur | 0, buf = AC.createBuffer(1, n, AC.sampleRate), data = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2);
+    const src = AC.createBufferSource(), lp = AC.createBiquadFilter(), g = AC.createGain();
+    src.buffer = buf; lp.type = 'lowpass'; lp.frequency.value = freq; g.gain.value = .5;
+    src.connect(lp); lp.connect(g); g.connect(AC.destination); src.start();
+  } catch (e) {}
 }
 
 /* ---------- ইনপুট ---------- */
@@ -281,74 +296,133 @@ $('bShare').onclick = async () => {
   catch (e) { $('shareNote').textContent = 'লিঙ্কটা চেপে ধরে কপি করো'; }
 };
 
-/* ---------- ছবি আঁকা ---------- */
+/* ---------- থ্রিডি কার্টুন আঁকা ---------- */
 const cv = $('cv'), cx = cv.getContext('2d');
-const WW = 1000, WH = 450, GY = 385;
+const WW = 1000, WH = 450, GY = 385, D = 900;
 let scale = 1, ox = 0, oy = 0, dpr = 1;
+const T = window.THREE;
+let R = null, scene, cam;
+try {
+  R = new T.WebGLRenderer({ antialias: true });
+  R.domElement.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
+  document.body.insertBefore(R.domElement, cv);
+  scene = new T.Scene(); scene.background = new T.Color('#7fd4ff');
+  cam = new T.PerspectiveCamera(30, 1, 10, 5000);
+} catch (e) { R = null; }
+cv.style.pointerEvents = 'none';
+
+const toon = c => new T.MeshToonMaterial({ color: c });
+const ink = R && new T.MeshBasicMaterial({ color: '#1a1020', side: T.BackSide });
+function mesh(g, c, parent, x, y, z, line) {
+  const m = new T.Mesh(g, toon(c)); m.position.set(x || 0, y || 0, z || 0); parent.add(m);
+  if (line) { const o = new T.Mesh(g, ink); o.scale.set(...line); m.add(o); }
+  return m;
+}
+const ball = (r, c, p, x, y, z) => mesh(new T.SphereGeometry(r, 16, 12), c, p, x, y, z, [1.13, 1.13, 1.13]);
+
+// দুই বিন্দুর মাঝে হাত/পা বসানো
+const UP = R && new T.Vector3(0, 1, 0);
+function limb(p, r1, r2, c) { return mesh(new T.CylinderGeometry(r2, r1, 1, 12), c, p, 0, 0, 0, [1.3, 1.02, 1.3]); }
+function place(m, a, b) {
+  const v = new T.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), len = v.length() || 1;
+  m.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  m.scale.set(1, len, 1); m.quaternion.setFromUnitVectors(UP, v.divideScalar(len));
+}
+const mid = (a, b, dx, dy) => [(a[0] + b[0]) / 2 + dx, (a[1] + b[1]) / 2 + dy, (a[2] + b[2]) / 2];
+
+function makeFighter(col, dark) {
+  const g = new T.Group(), skin = '#ffcf9e';
+  const F = { g, legs: [], arms: [], feet: [], hands: [], knees: [], elbows: [] };
+  for (let s = 0; s < 2; s++) {
+    F.legs.push([limb(g, 12, 13, dark), limb(g, 9, 12, dark)]); F.knees.push(ball(11, dark, g));
+    const boot = ball(13, '#2b2b3a', g); boot.scale.set(1.45, .85, 1.1); F.feet.push(boot);
+    F.arms.push([limb(g, 10, 12, skin), limb(g, 8, 10, skin)]); F.elbows.push(ball(9, skin, g));
+    F.hands.push(ball(17, col, g));
+  }
+  F.body = limb(g, 18, 31, col); F.hips = ball(19, dark, g); F.chest = ball(29, col, g); F.chest.scale.set(.9, .7, 1.1);
+  const h = F.head = new T.Group(); g.add(h);
+  ball(30, skin, h);
+  const hair = mesh(new T.SphereGeometry(32, 16, 8, 0, Math.PI * 2, 0, Math.PI * .38), dark, h, -3, 2, 0); hair.rotation.z = .25;
+  const band = mesh(new T.TorusGeometry(30, 4, 8, 24), col, h, 0, 9, 0); band.rotation.x = Math.PI / 2;
+  F.eyes = [];
+  for (const z of [-11, 11]) {
+    const e = new T.Group(); e.position.set(26, 0, z); h.add(e); F.eyes.push(e);
+    ball(7, '#ffffff', e); mesh(new T.SphereGeometry(3.5, 8, 8), '#111122', e, 6, 0, 0);
+    const brow = mesh(new T.BoxGeometry(5, 4, 15), '#2a1810', e, 4, 10, 0); brow.rotation.x = z > 0 ? -.35 : .35;
+  }
+  F.mouth = mesh(new T.SphereGeometry(5, 10, 8), '#7a1f2b', h, 28, -13, 0);
+  F.shield = new T.Mesh(new T.SphereGeometry(78, 20, 14), new T.MeshBasicMaterial({ color: '#9fe8ff', transparent: true, opacity: .28 }));
+  F.shield.position.set(10, 75, 0); g.add(F.shield);
+  F.shadow = new T.Mesh(new T.CircleGeometry(44, 20), new T.MeshBasicMaterial({ color: '#000', transparent: true, opacity: .28 }));
+  F.shadow.rotation.x = -Math.PI / 2; scene.add(F.shadow); scene.add(g);
+  return F;
+}
+
+function pose(F, f, d, t) {
+  const air = d.y > 8, ext = f.a ? Math.sin(Math.min(1, f.p) * Math.PI) : 0;
+  const lean = f.s ? -22 : (f.a ? ext * 16 : 6), bob = air || f.a ? 0 : Math.sin(t * 6) * 2.5;
+  const swing = (d.mv && !air && !f.a) ? Math.sin(t * 16) * 20 : 0;
+  const hip = [0, 56 + bob, 0], neck = [lean, 108 + bob, 0];
+  place(F.body, hip, neck); F.hips.position.set(...hip); F.chest.position.set(lean, 102 + bob, 0);
+  F.head.position.set(lean + 5, 143 + bob, 0); F.head.rotation.z = f.s ? .45 : 0;
+  for (let s = 0; s < 2; s++) {
+    const z = s ? 17 : -17;
+    let foot = [(s ? 20 : -20) + (s ? -swing : swing), 9, z];
+    if (air) foot = [s ? 24 : -14, s ? 34 : 24, z];
+    if (s && f.a === 'kick') foot = [18 + ext * 92, 9 + ext * 68, z * (1 - ext * .6)];
+    const root = [0, hip[1], z * .7], knee = mid(root, foot, 14 * (1 - (s && f.a === 'kick' ? ext : 0)), 0);
+    place(F.legs[s][0], root, knee); place(F.legs[s][1], knee, foot); F.knees[s].position.set(...knee); F.feet[s].position.set(...foot);
+    const sh = [lean, 101 + bob, z * 1.7];
+    let hand = [lean + (s ? 40 : 30), 100 + bob + (s ? 0 : 8), z];
+    if (f.b) hand = [lean + 38, 122, z * .6];
+    if (f.s) hand = [lean - 24, 118, z * 2.4];
+    if (s && f.a === 'punch') hand = [lean + 36 + ext * 58, 106, z * (1 - ext * .7)];
+    const el = mid(sh, hand, -8, -18 * (1 - (s && f.a === 'punch' ? ext : 0)));
+    place(F.arms[s][0], sh, el); place(F.arms[s][1], el, hand); F.elbows[s].position.set(...el); F.hands[s].position.set(...hand);
+    F.hands[s].scale.setScalar(s && f.a === 'punch' ? 1 + ext * .45 : 1);
+  }
+  for (const e of F.eyes) e.scale.y = f.s ? .25 : 1;
+  F.mouth.scale.set(1, f.s || f.a ? 1.7 : .5, f.a ? 1.6 : 1.2);
+  F.shield.visible = !!f.b;
+  F.g.position.set(d.x, d.y, 0); F.g.rotation.y = f.d > 0 ? -.4 : Math.PI + .4;
+  F.shadow.position.set(d.x, 1, 0); F.shadow.scale.setScalar(Math.max(.4, 1 - d.y / 220));
+}
+
+let models = [];
+if (R) {
+  scene.add(new T.HemisphereLight('#ffffff', '#8a6a9a', .75));
+  const sun = new T.DirectionalLight('#fff3d0', .6); sun.position.set(300, 600, 700); scene.add(sun);
+  const flat = (w, h, d, c, x, y, z) => mesh(new T.BoxGeometry(w, h, d), c, scene, x, y, z);
+  flat(3000, 40, 900, '#e8b86d', 500, -21, -200);                       // মাঠ
+  for (let i = 0; i < 4; i++) flat(1100, 1, 6, '#c9924a', 500, 0, -140 + i * 70);
+  flat(2600, 70, 30, '#c0455e', 500, 35, -470);                         // দেয়াল
+  const cols = ['#ffd34d', '#5ec8ff', '#ff7ab6', '#8be06a', '#b695ff'];
+  const crowd = new T.SphereGeometry(20, 10, 8);
+  for (let i = 0; i < 46; i++) mesh(crowd, cols[i % 5], scene, -400 + i * 40, 84 + (i % 3) * 7, -500);
+  for (const x of [40, 960]) {                                           // পিলার ও পতাকা
+    mesh(new T.CylinderGeometry(20, 26, 260, 12), '#f4ecd8', scene, x, 130, -300, [1.12, 1.01, 1.12]);
+    flat(70, 90, 4, '#ff5a5a', x, 210, -272); ball(30, '#ffd34d', scene, x, 285, -300);
+  }
+  const rock = new T.ConeGeometry(260, 300, 7);
+  for (let i = 0; i < 6; i++) mesh(rock, i % 2 ? '#6fbf73' : '#4da67a', scene, -300 + i * 320, 100, -900);
+  for (let i = 0; i < 6; i++) { const c = ball(34, '#ffffff', scene, -200 + i * 280, 330 + (i % 2) * 40, -800); c.scale.set(2.2, .8, 1); }
+  models = [makeFighter(C0, '#1d4e89'), makeFighter(C1, '#8c2440')];
+}
+
 function resize() {
-  dpr = Math.min(devicePixelRatio || 1, 2);
+  dpr = Math.min(devicePixelRatio || 1, 1.5);
   cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr);
   scale = Math.min(innerWidth / WW, innerHeight / WH);
   ox = (innerWidth - WW * scale) / 2; oy = (innerHeight - WH * scale) / 2;
+  if (R) {
+    R.setPixelRatio(dpr); R.setSize(innerWidth, innerHeight, false);
+    cam.aspect = innerWidth / innerHeight; cam.fov = 2 * Math.atan(innerHeight / scale / 2 / D) * 180 / Math.PI;
+    cam.updateProjectionMatrix();
+  }
 }
 addEventListener('resize', resize); resize();
 
-// শহরের ছায়া-ছবি (সবসময় একই রকম)
-const skyline = []; { let x = -400, s = 7; while (x < 1500) { s = (s * 9301 + 49297) % 233280; const w = 50 + (s % 70); const h = 60 + ((s >> 3) % 140); skyline.push([x, w, h]); x += w + 4; } }
 function rr(x, y, w, h, r) { cx.beginPath(); if (cx.roundRect) cx.roundRect(x, y, w, h, r); else cx.rect(x, y, w, h); }
-function ln(x1, y1, x2, y2) { cx.beginPath(); cx.moveTo(x1, y1); cx.lineTo(x2, y2); cx.stroke(); }
-
-function background(t) {
-  const g = cx.createLinearGradient(0, 0, 0, GY);
-  g.addColorStop(0, '#1b1f4b'); g.addColorStop(.55, '#6b3b72'); g.addColorStop(1, '#f2a65a');
-  cx.fillStyle = g; cx.fillRect(-ox / scale - 5, -oy / scale - 5, innerWidth / scale + 10, GY + oy / scale + 10);
-  cx.fillStyle = '#ffe9a8'; cx.beginPath(); cx.arc(780, 150, 42, 0, 7); cx.fill();
-  cx.fillStyle = '#2a1f45';
-  for (const [x, w, h] of skyline) cx.fillRect(x, GY - h, w, h);
-  cx.fillStyle = 'rgba(255,220,150,.55)';
-  for (const [x, w, h] of skyline) for (let yy = GY - h + 12; yy < GY - 12; yy += 22) for (let xx = x + 8; xx < x + w - 10; xx += 16) if (((xx * 7 + yy * 13) | 0) % 5 === 0) cx.fillRect(xx, yy, 6, 9);
-  const gg = cx.createLinearGradient(0, GY, 0, WH + oy / scale);
-  gg.addColorStop(0, '#3b2a2a'); gg.addColorStop(1, '#1a1212');
-  cx.fillStyle = gg; cx.fillRect(-ox / scale - 5, GY, innerWidth / scale + 10, WH - GY + oy / scale + 10);
-  cx.fillStyle = 'rgba(255,255,255,.18)'; cx.fillRect(-ox / scale - 5, GY, innerWidth / scale + 10, 3);
-}
-
-function fighter(i, f, d, t) {
-  const col = i === 0 ? C0 : C1, dir = f.d;
-  // ছায়া
-  const sh = Math.max(.4, 1 - d.y / 220);
-  cx.fillStyle = 'rgba(0,0,0,.35)'; cx.beginPath(); cx.ellipse(d.x, GY + 5, 36 * sh, 8 * sh, 0, 0, 7); cx.fill();
-  cx.save();
-  cx.translate(d.x, GY - d.y); cx.scale(dir, 1);
-  if (f.s && Math.floor(t * 30) % 2) cx.globalAlpha = .55;
-  const air = d.y > 8, ext = f.a ? Math.sin(Math.min(1, f.p) * Math.PI) : 0;
-  const lean = f.s ? -16 : (f.b ? -2 : 5);
-  const swing = (d.mv > 0 && !air && !f.a) ? Math.sin(t * 16) * 16 : 0;
-  cx.lineCap = 'round'; cx.lineJoin = 'round'; cx.strokeStyle = col;
-  // পা
-  cx.lineWidth = 12;
-  ln(-4, -54, air ? -12 : -14 + swing, air ? -22 : -2);
-  let fx = 14 - swing, fy = -2;
-  if (f.a === 'kick') { fx = 14 + ext * 92; fy = -2 - ext * 66; } else if (air) { fx = 20; fy = -28; }
-  ln(4, -54, fx, fy);
-  // ধড়
-  cx.lineWidth = 17; ln(0, -54, lean, -98);
-  // মাথা
-  cx.fillStyle = '#f4c995'; cx.beginPath(); cx.arc(lean + 3, -118, 16, 0, 7); cx.fill();
-  cx.strokeStyle = col; cx.lineWidth = 6; ln(lean - 13, -123, lean + 19, -123);
-  // হাত
-  cx.lineWidth = 10;
-  ln(lean - 2, -94, lean + 8, -78);
-  let hx = lean + 24, hy = -96;
-  if (f.a === 'punch') { hx = lean + 22 + ext * 64; hy = -98; } else if (f.b) { hx = lean + 24; hy = -108; }
-  ln(lean + 2, -94, hx, hy);
-  cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(hx, hy, 8, 0, 7); cx.fill();
-  if (f.b) { cx.strokeStyle = 'rgba(190,230,255,.75)'; cx.lineWidth = 5; cx.beginPath(); cx.arc(lean + 30, -92, 44, -1.1, 1.1); cx.stroke(); }
-  cx.restore();
-  // নাম
-  cx.font = '800 15px ' + FONT; cx.textAlign = 'center'; cx.fillStyle = col;
-  cx.fillText(i === me ? '▼ তুমি' : 'বন্ধু', d.x, GY - d.y - 148);
-}
 
 function hud() {
   if (!S) return;
@@ -376,39 +450,65 @@ function big(txt, size, col, y) {
   cx.lineWidth = size / 6; cx.strokeStyle = 'rgba(0,0,0,.75)'; cx.strokeText(txt, 500, y);
   cx.fillStyle = col; cx.fillText(txt, 500, y);
 }
+function star(x, y, r, col, rot) {
+  cx.beginPath();
+  for (let i = 0; i < 10; i++) { const a = rot + i * Math.PI / 5, q = i % 2 ? r * .45 : r; cx.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
+  cx.closePath(); cx.fillStyle = col; cx.fill(); cx.lineWidth = 2; cx.strokeStyle = '#3a2200'; cx.stroke();
+}
+let words = [];
 function spark(x, y, col, n) {
-  for (let i = 0; i < n; i++) parts.push({ x, y, vx: (Math.random() - .5) * 420, vy: -Math.random() * 300 - 40, l: .35 + Math.random() * .25, c: col });
+  for (let i = 0; i < n; i++) parts.push({ x, y, vx: (Math.random() - .5) * 520, vy: -Math.random() * 360 - 40, l: .5 + Math.random() * .3, c: col, r: 6 + Math.random() * 9 });
 }
 
 let last = 0;
 function frame(ms) {
   requestAnimationFrame(frame);
   const t = ms / 1000, dt = Math.min(.05, t - last); last = t;
-  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  cx.fillStyle = '#0b0f1a'; cx.fillRect(0, 0, innerWidth, innerHeight);
-  cx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
+  const live = S && S.ph !== 'wait';
   shake = Math.max(0, shake - dt * 30);
-  if (shake > 0) cx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
-  background(t);
-  if (S && S.ph !== 'wait') {
-    for (let i = 0; i < 2; i++) {
-      const f = S.f[i], d = disp[i];
-      const nx = d.x + (f.x - d.x) * .4;
-      d.mv = Math.abs(f.x - d.x) > 2 ? 1 : 0;
-      d.x = nx; d.y += (f.y - d.y) * .5;
-    }
-    for (let i = 0; i < 2; i++) fighter(i, S.f[i], disp[i], t);
-    for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 900 * dt; p.l -= dt; }
-    parts = parts.filter(p => p.l > 0);
-    for (const p of parts) { cx.fillStyle = p.c; cx.globalAlpha = Math.min(1, p.l * 3); cx.fillRect(p.x - 2, p.y - 2, 5, 5); }
-    cx.globalAlpha = 1;
-    hud();
-    if (S.ph === 'count') { big(bn(S.cd), 120, '#fde047', 230); big('তৈরি হও!', 30, '#fff', 290); }
-    else if (S.ph === 'fight' && flash > 0) { flash -= dt; big('লড়াই!', 90, '#fb923c', 230); }
-    else if (S.ph === 'end' || S.ph === 'match') {
-      big(S.rw === -1 ? 'ড্র!' : (S.why === 'time' ? 'সময় শেষ!' : 'কেও!'), 90, '#fde047', 220);
-      big(S.rw === -1 ? 'রাউন্ড আবার হবে' : (S.rw === me ? 'এই রাউন্ড তোমার!' : 'এই রাউন্ড বন্ধুর'), 28, '#fff', 275);
-    }
+  const sx = (Math.random() - .5) * shake, sy = (Math.random() - .5) * shake;
+  if (live) for (let i = 0; i < 2; i++) {
+    const f = S.f[i], d = disp[i];
+    d.mv = Math.abs(f.x - d.x) > 2 ? 1 : 0;
+    d.x += (f.x - d.x) * .4; d.y += (f.y - d.y) * .5;
+  }
+  if (R) {
+    models.forEach((F, i) => {
+      F.g.visible = F.shadow.visible = true;
+      pose(F, live ? S.f[i] : { d: i ? -1 : 1, a: null, p: 0 }, disp[i], t);
+    });
+    cam.position.set(500 - sx, GY - WH / 2 + sy, D);
+    R.render(scene, cam);
+  }
+  cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, cv.width, cv.height);
+  cx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
+  if (!R) big('এই ফোনে থ্রিডি চালু হলো না', 36, '#fff', 200);
+  if (!live) return;
+  for (let i = 0; i < 2; i++) {
+    const d = disp[i];
+    cx.font = '800 17px ' + FONT; cx.textAlign = 'center'; cx.lineWidth = 4; cx.strokeStyle = '#1a1020'; cx.fillStyle = i ? C1 : C0;
+    const name = i === me ? '▼ তুমি' : 'বন্ধু';
+    cx.strokeText(name, d.x, GY - d.y - 188); cx.fillText(name, d.x, GY - d.y - 188);
+    if (S.f[i].s) for (let k = 0; k < 3; k++) { const a = t * 7 + k * 2.1; star(d.x + Math.cos(a) * 34, GY - d.y - 178 + Math.sin(a) * 10, 9, '#ffe14d', a); }
+  }
+  for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 900 * dt; p.l -= dt; }
+  parts = parts.filter(p => p.l > 0);
+  for (const p of parts) { cx.globalAlpha = Math.min(1, p.l * 3); star(p.x, p.y, p.r, p.c, p.l * 9); }
+  words = words.filter(w => (w.l -= dt) > 0);
+  for (const w of words) {
+    const pop = 1 + Math.max(0, w.l - .5) * 2.5;
+    cx.globalAlpha = Math.min(1, w.l * 4);
+    cx.save(); cx.translate(w.x, w.y - (.7 - w.l) * 40); cx.rotate(w.a); cx.scale(pop, pop); cx.translate(-500, 0);
+    for (let k = 0; !w.b && k < 1; k++) star(500, -14, 58, '#ff6a3d', w.a * 3);
+    big(w.txt, w.b ? 34 : 46, w.b ? '#bfe9ff' : '#ffe14d', 0); cx.restore();
+  }
+  cx.globalAlpha = 1;
+  hud();
+  if (S.ph === 'count') { big(bn(S.cd), 120, '#fde047', 230); big('তৈরি হও!', 30, '#fff', 290); }
+  else if (S.ph === 'fight' && flash > 0) { flash -= dt; big('লড়াই!', 90, '#fb923c', 230); }
+  else if (S.ph === 'end' || S.ph === 'match') {
+    big(S.rw === -1 ? 'ড্র!' : (S.why === 'time' ? 'সময় শেষ!' : 'কেও!'), 90, '#fde047', 220);
+    big(S.rw === -1 ? 'রাউন্ড আবার হবে' : (S.rw === me ? 'এই রাউন্ড তোমার!' : 'এই রাউন্ড বন্ধুর'), 28, '#fff', 275);
   }
 }
 requestAnimationFrame(frame);
