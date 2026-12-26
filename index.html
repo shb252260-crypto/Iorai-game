@@ -43,6 +43,10 @@ input::placeholder{letter-spacing:0;font-weight:600;color:#6b7a99}
 #bJump{right:calc(3vw + 24vh);bottom:29vh;width:17vh;height:17vh;background:rgba(74,222,128,.4)}
 #rot{position:fixed;inset:0;z-index:60;background:var(--bg);display:none;align-items:center;justify-content:center;text-align:center;font-size:20px;padding:24px}
 @media (orientation:portrait){body.ingame #rot{display:flex}}
+.bar{position:fixed;bottom:6px;left:50%;transform:translateX(-50%);z-index:30;display:flex;gap:8px}
+.bar button,.seg{border:1px solid var(--line);border-radius:10px;background:#1f2a44;color:#fff;font:inherit;font-size:13px;padding:8px 10px}
+.seg{flex:1}.seg.sel{background:#16a34a;font-weight:800}
+#vSet{z-index:50}
 </style>
 </head>
 <body>
@@ -96,6 +100,9 @@ input::placeholder{letter-spacing:0;font-weight:600;color:#6b7a99}
   </div>
 </div>
 
+<div class="bar"><button id="bSet">⚙️ সেটিংস</button><button id="bMic">🔇 মাইক বন্ধ</button></div>
+<div id="vSet" class="overlay hidden"><div class="card"><div id="setRows"></div><button class="btn go" id="bSetClose">ঠিক আছে</button></div></div>
+
 <div id="rot">📱↻<br>ফোনটা আড়াআড়ি (ল্যান্ডস্কেপ) করে ধরো</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -105,11 +112,13 @@ input::placeholder{letter-spacing:0;font-weight:600;color:#6b7a99}
 const $ = id => document.getElementById(id);
 const bn = n => String(n).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]);
 const FONT = '"Noto Sans Bengali","Hind Siliguri","Kalpurush","Siyam Rupali",system-ui,sans-serif';
+const opt = { q: 1, music: 1, tune: 0, vol: 1, sfx: 1 };
+try { Object.assign(opt, JSON.parse(localStorage.getItem('lorai-opt'))); } catch (e) {}
 const C0 = '#38bdf8', C1 = '#fb7185';
 const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
 
 /* ---------- নেটওয়ার্ক ---------- */
-let myKey = '', ws = null, me = -1, roomCode = '', S = null, autoJoin = null, wantFull = true;
+let noteUntil = 0, myKey = '', ws = null, me = -1, roomCode = '', S = null, autoJoin = null, wantFull = true;
 function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 function connect() {
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
@@ -138,7 +147,9 @@ function show(v) {
 }
 function handle(m) {
   if (m.t === 'room') {
+    const back = myKey === m.key;
     me = m.you; roomCode = m.code; myKey = m.key;
+    if (back) { closeVoice(); if (mic) setTimeout(peer, 500); }
     $('menuErr').textContent = '';
     if (me === 0) {
       $('codeShow').textContent = m.code;
@@ -148,13 +159,17 @@ function handle(m) {
   } else if (m.t === 'err') {
     $('menuErr').textContent = m.m; show('menu');
   } else if (m.t === 'left') {
-    myKey = ''; S = null; $('conn').classList.add('hidden'); me = -1; show('menu');
+    closeVoice(); myKey = ''; S = null; $('conn').classList.add('hidden'); me = -1; show('menu');
     $('menuErr').textContent = 'বন্ধু বেরিয়ে গেছে। নতুন ঘর বানাও।';
+  } else if (m.t === 'rtc') {
+    onRtc(m.d);
   } else if (m.t === 'hold') {
+    closeVoice();
     $('conn').textContent = 'বন্ধুর সংযোগ কেটেছে — অপেক্ষা করছি…';
     $('conn').classList.remove('hidden');
   } else if (m.t === 's') {
-    $('conn').classList.add('hidden');
+    if (Date.now() > noteUntil) $('conn').classList.add('hidden');
+    if (mic && !pc) peer();
     onState(m);
   }
 }
@@ -191,7 +206,8 @@ function onState(m) {
 
 /* ---------- শব্দ ---------- */
 let AC = null;
-function beep(freq, dur, type, vol) {
+function beep(freq, dur, type, vol) { if (opt.sfx) tone(freq, dur, type, vol); }
+function tone(freq, dur, type, vol) {
   try {
     AC = AC || new (window.AudioContext || window.webkitAudioContext)();
     const o = AC.createOscillator(), g = AC.createGain();
@@ -204,6 +220,7 @@ function beep(freq, dur, type, vol) {
 
 // ধুমধাক আওয়াজ: ছোট নয়েজের ঝাপটা
 function thud(freq, dur) {
+  if (!opt.sfx) return;
   try {
     AC = AC || new (window.AudioContext || window.webkitAudioContext)();
     const n = AC.sampleRate * dur | 0, buf = AC.createBuffer(1, n, AC.sampleRate), data = buf.getChannelData(0);
@@ -285,7 +302,7 @@ $('bJoin').onclick = () => {
 };
 $('codeIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('bJoin').click(); });
 $('bCancel').onclick = () => { myKey = ''; send({ t: 'leave' }); show('menu'); };
-$('bExit').onclick = () => { myKey = ''; send({ t: 'leave' }); S = null; show('menu'); };
+$('bExit').onclick = () => { closeVoice(); myKey = ''; send({ t: 'leave' }); S = null; show('menu'); };
 $('bRematch').onclick = () => send({ t: 'rematch' });
 $('bShare').onclick = async () => {
   const url = $('linkShow').textContent;
@@ -303,7 +320,7 @@ let scale = 1, ox = 0, oy = 0, dpr = 1;
 const T = window.THREE;
 let R = null, scene, cam;
 try {
-  R = new T.WebGLRenderer({ antialias: true });
+  R = new T.WebGLRenderer({ antialias: opt.q > 0, powerPreference: 'high-performance' });
   R.domElement.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
   document.body.insertBefore(R.domElement, cv);
   scene = new T.Scene(); scene.background = new T.Color('#7fd4ff');
@@ -311,20 +328,22 @@ try {
 } catch (e) { R = null; }
 cv.style.pointerEvents = 'none';
 
-const toon = c => new T.MeshToonMaterial({ color: c });
+const cache = {}, once = (k, make) => cache[k] || (cache[k] = make());
+const toon = c => once(c, () => new T.MeshToonMaterial({ color: c }));
+const outlines = [], extras = [], V = R && new T.Vector3();
 const ink = R && new T.MeshBasicMaterial({ color: '#1a1020', side: T.BackSide });
 function mesh(g, c, parent, x, y, z, line) {
   const m = new T.Mesh(g, toon(c)); m.position.set(x || 0, y || 0, z || 0); parent.add(m);
-  if (line) { const o = new T.Mesh(g, ink); o.scale.set(...line); m.add(o); }
+  if (line) { const o = new T.Mesh(g, ink); o.scale.set(...line); m.add(o); outlines.push(o); }
   return m;
 }
-const ball = (r, c, p, x, y, z) => mesh(new T.SphereGeometry(r, 16, 12), c, p, x, y, z, [1.13, 1.13, 1.13]);
+const ball = (r, c, p, x, y, z) => mesh(once('s' + r, () => new T.SphereGeometry(r, 12, 9)), c, p, x, y, z, [1.13, 1.13, 1.13]);
 
 // দুই বিন্দুর মাঝে হাত/পা বসানো
 const UP = R && new T.Vector3(0, 1, 0);
 function limb(p, r1, r2, c) { return mesh(new T.CylinderGeometry(r2, r1, 1, 12), c, p, 0, 0, 0, [1.3, 1.02, 1.3]); }
 function place(m, a, b) {
-  const v = new T.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), len = v.length() || 1;
+  const v = V.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]), len = v.length() || 1;
   m.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
   m.scale.set(1, len, 1); m.quaternion.setFromUnitVectors(UP, v.divideScalar(len));
 }
@@ -403,14 +422,17 @@ if (R) {
     mesh(new T.CylinderGeometry(20, 26, 260, 12), '#f4ecd8', scene, x, 130, -300, [1.12, 1.01, 1.12]);
     flat(70, 90, 4, '#ff5a5a', x, 210, -272); ball(30, '#ffd34d', scene, x, 285, -300);
   }
+  const before = scene.children.length;
   const rock = new T.ConeGeometry(260, 300, 7);
   for (let i = 0; i < 6; i++) mesh(rock, i % 2 ? '#6fbf73' : '#4da67a', scene, -300 + i * 320, 100, -900);
   for (let i = 0; i < 6; i++) { const c = ball(34, '#ffffff', scene, -200 + i * 280, 330 + (i % 2) * 40, -800); c.scale.set(2.2, .8, 1); }
+  for (const x of scene.children.slice(before)) extras.push(x);
+  for (const x of scene.children) if (x.geometry === crowd) extras.push(x);
   models = [makeFighter(C0, '#1d4e89'), makeFighter(C1, '#8c2440')];
 }
 
 function resize() {
-  dpr = Math.min(devicePixelRatio || 1, 1.5);
+  dpr = Math.min(devicePixelRatio || 1, [.8, 1.1, 1.6][opt.q]);
   cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr);
   scale = Math.min(innerWidth / WW, innerHeight / WH);
   ox = (innerWidth - WW * scale) / 2; oy = (innerHeight - WH * scale) / 2;
@@ -418,6 +440,8 @@ function resize() {
     R.setPixelRatio(dpr); R.setSize(innerWidth, innerHeight, false);
     cam.aspect = innerWidth / innerHeight; cam.fov = 2 * Math.atan(innerHeight / scale / 2 / D) * 180 / Math.PI;
     cam.updateProjectionMatrix();
+    for (const o of outlines) o.visible = opt.q > 0;
+    for (const o of extras) o.visible = opt.q > 0;
   }
 }
 addEventListener('resize', resize); resize();
@@ -460,17 +484,20 @@ function spark(x, y, col, n) {
   for (let i = 0; i < n; i++) parts.push({ x, y, vx: (Math.random() - .5) * 520, vy: -Math.random() * 360 - 40, l: .5 + Math.random() * .3, c: col, r: 6 + Math.random() * 9 });
 }
 
-let last = 0;
+let last = 0, frames = 0, since = 0, fps = 0;
 function frame(ms) {
   requestAnimationFrame(frame);
+  if (!opt.q && ms / 1000 - last < .03) return;
   const t = ms / 1000, dt = Math.min(.05, t - last); last = t;
+  frames++; if (t - since >= 1) { fps = Math.round(frames / (t - since)); frames = 0; since = t; }
+  const ease = 1 - Math.pow(.6, dt * 60);
   const live = S && S.ph !== 'wait';
   shake = Math.max(0, shake - dt * 30);
   const sx = (Math.random() - .5) * shake, sy = (Math.random() - .5) * shake;
   if (live) for (let i = 0; i < 2; i++) {
     const f = S.f[i], d = disp[i];
     d.mv = Math.abs(f.x - d.x) > 2 ? 1 : 0;
-    d.x += (f.x - d.x) * .4; d.y += (f.y - d.y) * .5;
+    d.x += (f.x - d.x) * ease; d.y += (f.y - d.y) * ease;
   }
   if (R) {
     models.forEach((F, i) => {
@@ -504,6 +531,7 @@ function frame(ms) {
   }
   cx.globalAlpha = 1;
   hud();
+  cx.font = '600 12px ' + FONT; cx.textAlign = 'center'; cx.fillStyle = '#fff'; cx.fillText('FPS ' + fps, 500, 90);
   if (S.ph === 'count') { big(bn(S.cd), 120, '#fde047', 230); big('তৈরি হও!', 30, '#fff', 290); }
   else if (S.ph === 'fight' && flash > 0) { flash -= dt; big('লড়াই!', 90, '#fb923c', 230); }
   else if (S.ph === 'end' || S.ph === 'match') {
@@ -512,6 +540,105 @@ function frame(ms) {
   }
 }
 requestAnimationFrame(frame);
+
+/* ---------- সেটিংস ---------- */
+const ROWS = [
+  ['q', 'গ্রাফিক্স', ['লো', 'মিডিয়াম', 'হাই']],
+  ['music', 'মিউজিক', ['বন্ধ', 'চালু']],
+  ['tune', 'গান', ['নিজে থেকে', 'শান্ত', 'লড়াই', 'ঝড়']],
+  ['vol', 'গানের আওয়াজ', ['কম', 'মাঝারি', 'বেশি']],
+  ['sfx', 'আঘাতের শব্দ', ['বন্ধ', 'চালু']],
+];
+function drawSettings() {
+  const box = $('setRows'); box.textContent = '';
+  for (const [key, label, names] of ROWS) {
+    const p = document.createElement('p'); p.textContent = label;
+    const row = document.createElement('div'); row.className = 'row';
+    names.forEach((n, i) => {
+      const b = document.createElement('button'); b.textContent = n;
+      b.className = 'seg' + (opt[key] === i ? ' sel' : '');
+      b.onclick = () => {
+        opt[key] = i;
+        try { localStorage.setItem('lorai-opt', JSON.stringify(opt)); } catch (e) {}
+        resize(); drawSettings();
+      };
+      row.appendChild(b);
+    });
+    box.append(p, row);
+  }
+}
+$('bSet').onclick = () => { drawSettings(); $('vSet').classList.remove('hidden'); };
+$('bSetClose').onclick = () => $('vSet').classList.add('hidden');
+
+/* ---------- মিউজিক (কোড দিয়ে বানানো সুর) ---------- */
+const TUNES = [
+  { ms: 320, type: 'sine',     n: [0, 4, 7, 11, 9, 7, 4, 2] },
+  { ms: 180, type: 'triangle', n: [0, 0, 7, 0, 10, 0, 7, 5, 3, 3, 10, 3, 5, 7, 10, 7] },
+  { ms: 130, type: 'square',   n: [0, 12, 3, 12, 5, 12, 6, 7] },
+];
+let step = 0, nextNote = 0;
+setInterval(() => {
+  if (!AC || AC.state !== 'running' || !opt.music || document.hidden) return;
+  if (performance.now() < nextNote) return;
+  const auto = !S ? 0 : (S.ph === 'fight' && S.tm <= 10 ? 2 : 1);
+  const tu = TUNES[opt.tune ? opt.tune - 1 : auto];
+  nextNote = performance.now() + tu.ms - 20;
+  const vol = [.015, .035, .07][opt.vol] * (micOn ? .4 : 1), semi = tu.n[step++ % tu.n.length];
+  tone(220 * Math.pow(2, semi / 12), tu.ms / 1000 * .9, tu.type, vol);
+  if (step % 4 === 0) tone(110 * Math.pow(2, tu.n[0] / 12), .25, 'sine', vol * 1.6);
+}, 40);
+addEventListener('pointerdown', () => {
+  try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); } catch (e) {}
+  if (voiceEl.srcObject) voiceEl.play().catch(() => {});
+});
+
+/* ---------- সঙ্গীর সাথে কথা (WebRTC) ---------- */
+let pc = null, mic = null, micOn = false, making = false;
+const voiceEl = new Audio(); voiceEl.autoplay = true;
+function note(text) {
+  noteUntil = Date.now() + 4000;
+  $('conn').textContent = text; $('conn').classList.remove('hidden');
+  setTimeout(() => $('conn').classList.add('hidden'), 4000);
+}
+function micLabel() { $('bMic').textContent = micOn ? '🎤 চালু' : '🔇 মাইক বন্ধ'; }
+function closeVoice() { if (pc) pc.close(); pc = null; making = false; voiceEl.srcObject = null; }
+function peer() {
+  if (pc) return pc;
+  const p = pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+  p.onicecandidate = e => { if (e.candidate) send({ t: 'rtc', d: { ice: e.candidate } }); };
+  p.ontrack = e => { voiceEl.srcObject = e.streams[0]; voiceEl.play().catch(() => {}); };
+  p.onnegotiationneeded = async () => {
+    try { making = true; await p.setLocalDescription(); send({ t: 'rtc', d: { sdp: p.localDescription } }); }
+    catch (e) {} finally { making = false; }
+  };
+  p.onconnectionstatechange = () => { if (p.connectionState === 'failed') note('এই নেটওয়ার্কে কথা বলার সংযোগ হলো না'); };
+  if (mic) mic.getTracks().forEach(tr => p.addTrack(tr, mic));
+  return p;
+}
+async function onRtc(d) {
+  try {
+    const p = peer();
+    if (d.sdp) {
+      const clash = d.sdp.type === 'offer' && (making || p.signalingState !== 'stable');
+      if (clash && me === 0) return;
+      await p.setRemoteDescription(d.sdp);
+      if (d.sdp.type === 'offer') { await p.setLocalDescription(); send({ t: 'rtc', d: { sdp: p.localDescription } }); }
+    } else if (d.ice) await p.addIceCandidate(d.ice);
+  } catch (e) {}
+}
+$('bMic').onclick = async () => {
+  if (!S) { note('বন্ধু ঘরে ঢোকার পরে মাইক চালু করো'); return; }
+  if (!mic) {
+    try {
+      mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch (e) { note('মাইকের অনুমতি পাওয়া যায়নি'); return; }
+    micOn = true;
+    const p = peer();
+    if (!p.getSenders().some(s => s.track)) mic.getTracks().forEach(tr => p.addTrack(tr, mic));
+  } else micOn = !micOn;
+  mic.getTracks().forEach(tr => { tr.enabled = micOn; });
+  micLabel();
+};
 
 /* ---------- শুরু ---------- */
 const q = new URLSearchParams(location.search).get('r');

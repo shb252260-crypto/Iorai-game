@@ -154,6 +154,11 @@ function onMessage(c, m) {
       f.jump = !!m.jump; f.block = !!m.block;
       break;
     }
+    case 'rtc': { // কথা বলার সংযোগের খবর সঙ্গীর কাছে পৌঁছে দাও
+      const r = c.room;
+      if (r) wsSend(r.pl[1 - c.idx], { t: 'rtc', d: m.d });
+      break;
+    }
     case 'atk': {
       const r = c.room; if (!r || r.ph !== 'fight') break;
       const f = r.f[c.idx];
