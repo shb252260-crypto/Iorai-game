@@ -1,0 +1,11 @@
+{
+  "name": "lorai-fighting-game",
+  "version": "1.0.0",
+  "private": true,
+  "description": "দুই ফোনের অনলাইন ফাইটিং গেম",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js"
+  },
+  "engines": { "node": ">=18" }
+}

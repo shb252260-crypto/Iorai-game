@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b0f1a">
+<title>লড়াই</title>
+<style>
+:root{--p0:#38bdf8;--p1:#fb7185;--bg:#0b0f1a;--card:#141b2d;--line:#2a3550;--muted:#9fb0d0}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%;background:var(--bg);overflow:hidden;color:#fff;touch-action:none;
+  font-family:"Noto Sans Bengali","Hind Siliguri","Kalpurush","Siyam Rupali",system-ui,sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+.hidden{display:none!important}
+.overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,8,16,.8);z-index:20;padding:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px 22px;width:min(430px,100%);max-height:100%;overflow:auto;text-align:center}
+h1{margin:0 0 2px;font-size:clamp(24px,7vh,36px);letter-spacing:.5px}
+p{margin:6px 0;color:var(--muted);font-size:14px;line-height:1.5}
+.btn{display:block;width:100%;border:0;border-radius:12px;padding:12px 14px;margin:8px 0;font:inherit;font-weight:700;font-size:16px;color:#fff;background:#2563eb;cursor:pointer;touch-action:manipulation}
+.btn.alt{background:#1f2a44;border:1px solid var(--line)}
+.btn.go{background:#16a34a}
+.btn:active{filter:brightness(.85)}
+.row{display:flex;gap:8px;align-items:stretch}
+.row input{flex:1;min-width:0}
+.row .btn{width:auto;margin:0;padding:0 18px}
+input{font:inherit;font-size:20px;font-weight:700;letter-spacing:6px;text-align:center;text-transform:uppercase;border-radius:12px;border:1px solid var(--line);background:#0e1424;color:#fff;padding:10px;user-select:text;-webkit-user-select:text;touch-action:manipulation}
+input::placeholder{letter-spacing:0;font-weight:600;color:#6b7a99}
+.sep{margin:10px 0 2px;color:var(--muted);font-size:13px}
+.err{color:#fda4af;min-height:20px;font-size:14px;margin:4px 0}
+.code{font-size:clamp(36px,12vh,56px);font-weight:900;letter-spacing:10px;margin:6px 0;color:#fde68a}
+.link{font-size:13px;color:#93c5fd;word-break:break-all;-webkit-user-select:text;user-select:text}
+#conn{position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:40;font-size:12px;color:#fca5a5;background:rgba(0,0,0,.6);padding:3px 10px;border-radius:99px}
+
+/* টাচ কন্ট্রোল */
+#pad{position:fixed;inset:0;z-index:10;pointer-events:none}
+#stick{position:absolute;left:3vw;bottom:7vh;width:36vh;height:36vh;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.25);pointer-events:auto;touch-action:none}
+#knob{position:absolute;left:50%;top:50%;width:15vh;height:15vh;margin:-7.5vh 0 0 -7.5vh;border-radius:50%;background:rgba(255,255,255,.35);border:2px solid rgba(255,255,255,.6)}
+.ab{position:absolute;border-radius:50%;border:2px solid rgba(255,255,255,.5);color:#fff;font:inherit;font-weight:800;display:flex;align-items:center;justify-content:center;pointer-events:auto;touch-action:none;background:rgba(255,255,255,.14);font-size:clamp(11px,3.6vh,18px)}
+.ab.on{filter:brightness(1.8);transform:scale(.94)}
+#bPunch{right:3vw;bottom:8vh;width:24vh;height:24vh;background:rgba(251,113,133,.45)}
+#bKick{right:calc(3vw + 27vh);bottom:5vh;width:21vh;height:21vh;background:rgba(251,191,36,.4)}
+#bBlock{right:3vw;bottom:36vh;width:19vh;height:19vh;background:rgba(56,189,248,.4)}
+#bJump{right:calc(3vw + 24vh);bottom:29vh;width:17vh;height:17vh;background:rgba(74,222,128,.4)}
+#rot{position:fixed;inset:0;z-index:60;background:var(--bg);display:none;align-items:center;justify-content:center;text-align:center;font-size:20px;padding:24px}
+@media (orientation:portrait){body.ingame #rot{display:flex}}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="conn" class="hidden">সংযোগ হচ্ছে…</div>
+
+<div id="pad" class="hidden">
+  <div id="stick"><div id="knob"></div></div>
+  <button class="ab" id="bJump">লাফ</button>
+  <button class="ab" id="bBlock">ঢাল</button>
+  <button class="ab" id="bKick">লাথি</button>
+  <button class="ab" id="bPunch">ঘুষি</button>
+</div>
+
+<!-- মেনু -->
+<div id="vMenu" class="overlay">
+  <div class="card">
+    <h1>⚔️ লড়াই</h1>
+    <p>দুই ফোনে মুখোমুখি ফাইটিং। ৩ রাউন্ডের মধ্যে যে আগে ২ রাউন্ড জিতবে সে-ই বিজয়ী।</p>
+    <div class="err" id="menuErr"></div>
+    <button class="btn go" id="bCreate">নতুন ঘর বানাও</button>
+    <div class="sep">অথবা বন্ধুর দেওয়া কোড লেখো</div>
+    <div class="row">
+      <input id="codeIn" maxlength="4" placeholder="কোড" autocomplete="off" autocapitalize="characters">
+      <button class="btn" id="bJoin">ঢোকো</button>
+    </div>
+    <p style="margin-top:12px;font-size:12px">কম্পিউটারে খেললে: চলা A/D, লাফ W, ঘুষি J, লাথি K, ঢাল S</p>
+  </div>
+</div>
+
+<!-- অপেক্ষা -->
+<div id="vWait" class="overlay hidden">
+  <div class="card">
+    <p>ঘর তৈরি! বন্ধুকে এই কোড বা লিঙ্ক দাও</p>
+    <div class="code" id="codeShow">----</div>
+    <div class="link" id="linkShow"></div>
+    <button class="btn" id="bShare">লিঙ্ক শেয়ার করো</button>
+    <p id="shareNote"></p>
+    <p>বন্ধুর জন্য অপেক্ষা করছি…</p>
+    <button class="btn alt" id="bCancel">বাতিল</button>
+  </div>
+</div>
+
+<!-- ম্যাচ শেষ -->
+<div id="vMatch" class="overlay hidden">
+  <div class="card">
+    <h1 id="mTitle"></h1>
+    <p id="mScore" style="font-size:20px;color:#fff"></p>
+    <button class="btn go" id="bRematch">আবার খেলো</button>
+    <button class="btn alt" id="bExit">বেরিয়ে যাও</button>
+  </div>
+</div>
+
+<div id="rot">📱↻<br>ফোনটা আড়াআড়ি (ল্যান্ডস্কেপ) করে ধরো</div>
+
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const bn = n => String(n).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]);
+const FONT = '"Noto Sans Bengali","Hind Siliguri","Kalpurush","Siyam Rupali",system-ui,sans-serif';
+const C0 = '#38bdf8', C1 = '#fb7185';
+const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
+
+/* ---------- নেটওয়ার্ক ---------- */
+let myKey = '', ws = null, me = -1, roomCode = '', S = null, autoJoin = null, wantFull = true;
+function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+  ws.onopen = () => {
+    $('conn').classList.add('hidden');
+    if (myKey) send({ t: 'resume', code: roomCode, key: myKey });
+    else if (autoJoin) { send({ t: 'join', code: autoJoin }); autoJoin = null; }
+  };
+  ws.onmessage = e => handle(JSON.parse(e.data));
+  ws.onclose = () => {
+    $('conn').textContent = 'সংযোগ কেটে গেছে — আবার জোড়া হচ্ছে…';
+    $('conn').classList.remove('hidden');
+    setTimeout(connect, 1500);
+  };
+}
+setInterval(() => send({ t: 'ping' }), 20000);
+
+/* ---------- দৃশ্য বদল ---------- */
+function show(v) {
+  $('vMenu').classList.toggle('hidden', v !== 'menu');
+  $('vWait').classList.toggle('hidden', v !== 'wait');
+  $('vMatch').classList.toggle('hidden', v !== 'match');
+  const game = v === 'game' || v === 'match';
+  document.body.classList.toggle('ingame', game);
+  $('pad').classList.toggle('hidden', !(game && isTouch));
+}
+function handle(m) {
+  if (m.t === 'room') {
+    me = m.you; roomCode = m.code; myKey = m.key;
+    $('menuErr').textContent = '';
+    if (me === 0) {
+      $('codeShow').textContent = m.code;
+      $('linkShow').textContent = location.origin + '/?r=' + m.code;
+      show('wait');
+    }
+  } else if (m.t === 'err') {
+    $('menuErr').textContent = m.m; show('menu');
+  } else if (m.t === 'left') {
+    myKey = ''; S = null; $('conn').classList.add('hidden'); me = -1; show('menu');
+    $('menuErr').textContent = 'বন্ধু বেরিয়ে গেছে। নতুন ঘর বানাও।';
+  } else if (m.t === 'hold') {
+    $('conn').textContent = 'বন্ধুর সংযোগ কেটেছে — অপেক্ষা করছি…';
+    $('conn').classList.remove('hidden');
+  } else if (m.t === 's') {
+    $('conn').classList.add('hidden');
+    onState(m);
+  }
+}
+
+/* ---------- খেলার অবস্থা ---------- */
+const disp = [{ x: 300, y: 0, mv: 0 }, { x: 700, y: 0, mv: 0 }];
+let flash = 0, shake = 0, parts = [];
+function onState(m) {
+  const prev = S ? S.ph : null;
+  S = m;
+  if (m.ph === 'count' && prev !== 'count') { disp[0].x = m.f[0].x; disp[1].x = m.f[1].x; disp[0].y = disp[1].y = 0; }
+  if (m.ph === 'fight' && prev !== 'fight') { flash = 0.9; beep(520, .18, 'triangle', .1); }
+  if (m.ph === 'end' && prev !== 'end') { beep(m.rw === me ? 700 : 200, .4, 'sawtooth', .08); }
+  for (const e of m.ev) {
+    spark(e.x, 385 - e.y - 85, e.b ? '#bfe3ff' : '#ffd166', e.b ? 5 : 14);
+    shake = e.b ? 2 : (e.k === 'kick' ? 9 : 5);
+    beep(e.b ? 300 : (e.k === 'kick' ? 110 : 150), .09, 'square', .09);
+    if (e.i === me && !e.b && navigator.vibrate) navigator.vibrate(35);
+  }
+  if (m.ph === 'match') {
+    $('mTitle').textContent = m.mw === me ? '🏆 তুমি জিতেছ!' : '😵 তুমি হেরেছ';
+    const mine = m.w[me], theirs = m.w[1 - me];
+    $('mScore').textContent = 'তুমি ' + bn(mine) + ' — ' + bn(theirs) + ' বন্ধু';
+    const voted = m.rm[me];
+    $('bRematch').textContent = voted ? 'বন্ধুর জন্য অপেক্ষা…' : 'আবার খেলো';
+    $('bRematch').disabled = voted;
+    show('match');
+  } else if (m.ph !== 'wait') {
+    show('game');
+  }
+}
+
+/* ---------- শব্দ ---------- */
+let AC = null;
+function beep(freq, dur, type, vol) {
+  try {
+    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, AC.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + dur);
+    o.connect(g); g.connect(AC.destination); o.start(); o.stop(AC.currentTime + dur);
+  } catch (e) { /* শব্দ না হলেও ক্ষতি নেই */ }
+}
+
+/* ---------- ইনপুট ---------- */
+const src = { sx: 0, su: false, bj: false, bb: false, kl: false, kr: false, ku: false, kb: false };
+const inp = { mx: 0, jump: false, block: false };
+let sent = { mx: 0, jump: false, block: false };
+function recompute() {
+  inp.mx = src.sx !== 0 ? src.sx : ((src.kr ? 1 : 0) - (src.kl ? 1 : 0));
+  inp.jump = src.su || src.bj || src.ku;
+  inp.block = src.bb || src.kb;
+  if (inp.mx !== sent.mx || inp.jump !== sent.jump || inp.block !== sent.block) {
+    sent = { mx: inp.mx, jump: inp.jump, block: inp.block };
+    send({ t: 'in', mx: inp.mx, jump: inp.jump, block: inp.block });
+  }
+}
+function atk(k) { send({ t: 'atk', k }); beep(k === 'kick' ? 260 : 340, .05, 'triangle', .04); }
+
+const stick = $('stick'), knob = $('knob');
+let stickId = null;
+function stickUpd(e) {
+  const r = stick.getBoundingClientRect(), R = r.width / 2;
+  let dx = e.clientX - (r.left + R), dy = e.clientY - (r.top + R);
+  const d = Math.hypot(dx, dy);
+  if (d > R) { dx = dx / d * R; dy = dy / d * R; }
+  knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+  src.sx = dx > R * .25 ? 1 : dx < -R * .25 ? -1 : 0;
+  src.su = dy < -R * .55;
+  recompute();
+}
+stick.addEventListener('pointerdown', e => { stickId = e.pointerId; stick.setPointerCapture(e.pointerId); stickUpd(e); e.preventDefault(); });
+stick.addEventListener('pointermove', e => { if (e.pointerId === stickId) stickUpd(e); });
+const stickEnd = e => { if (e.pointerId !== stickId) return; stickId = null; knob.style.transform = ''; src.sx = 0; src.su = false; recompute(); };
+stick.addEventListener('pointerup', stickEnd); stick.addEventListener('pointercancel', stickEnd);
+
+function holdBtn(el, on, off) {
+  let id = null;
+  el.addEventListener('pointerdown', e => { id = e.pointerId; el.setPointerCapture(id); el.classList.add('on'); on(); e.preventDefault(); });
+  const up = e => { if (e.pointerId !== id) return; id = null; el.classList.remove('on'); off(); };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+}
+holdBtn($('bPunch'), () => atk('punch'), () => {});
+holdBtn($('bKick'), () => atk('kick'), () => {});
+holdBtn($('bJump'), () => { src.bj = true; recompute(); }, () => { src.bj = false; recompute(); });
+holdBtn($('bBlock'), () => { src.bb = true; recompute(); }, () => { src.bb = false; recompute(); });
+
+const KEYS = { ArrowLeft: 'kl', KeyA: 'kl', ArrowRight: 'kr', KeyD: 'kr', ArrowUp: 'ku', KeyW: 'ku', Space: 'ku', ArrowDown: 'kb', KeyS: 'kb', KeyL: 'kb' };
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (KEYS[e.code]) { src[KEYS[e.code]] = true; recompute(); e.preventDefault(); }
+  else if (!e.repeat && e.code === 'KeyJ') atk('punch');
+  else if (!e.repeat && e.code === 'KeyK') atk('kick');
+});
+addEventListener('keyup', e => { if (KEYS[e.code]) { src[KEYS[e.code]] = false; recompute(); } });
+addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('blur', () => { for (const k in src) src[k] = typeof src[k] === 'number' ? 0 : false; recompute(); });
+
+/* ---------- মেনুর বোতাম ---------- */
+function goFull() {
+  if (!wantFull) return; wantFull = false;
+  try {
+    const el = document.documentElement;
+    if (el.requestFullscreen && isTouch) el.requestFullscreen().then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} }).catch(() => {});
+  } catch (e) {}
+}
+$('bCreate').onclick = () => { goFull(); $('menuErr').textContent = ''; send({ t: 'create' }); };
+$('bJoin').onclick = () => {
+  goFull();
+  const c = $('codeIn').value.trim().toUpperCase();
+  if (c.length < 4) { $('menuErr').textContent = '৪ অক্ষরের কোডটা লেখো'; return; }
+  $('menuErr').textContent = ''; send({ t: 'join', code: c });
+};
+$('codeIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('bJoin').click(); });
+$('bCancel').onclick = () => { myKey = ''; send({ t: 'leave' }); show('menu'); };
+$('bExit').onclick = () => { myKey = ''; send({ t: 'leave' }); S = null; show('menu'); };
+$('bRematch').onclick = () => send({ t: 'rematch' });
+$('bShare').onclick = async () => {
+  const url = $('linkShow').textContent;
+  try {
+    if (navigator.share) { await navigator.share({ title: 'লড়াই', text: 'আমার সাথে ফাইটিং খেলো! কোড: ' + roomCode, url }); return; }
+  } catch (e) { return; }
+  try { await navigator.clipboard.writeText(url); $('shareNote').textContent = 'লিঙ্ক কপি হয়েছে ✔'; }
+  catch (e) { $('shareNote').textContent = 'লিঙ্কটা চেপে ধরে কপি করো'; }
+};
+
+/* ---------- ছবি আঁকা ---------- */
+const cv = $('cv'), cx = cv.getContext('2d');
+const WW = 1000, WH = 450, GY = 385;
+let scale = 1, ox = 0, oy = 0, dpr = 1;
+function resize() {
+  dpr = Math.min(devicePixelRatio || 1, 2);
+  cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr);
+  scale = Math.min(innerWidth / WW, innerHeight / WH);
+  ox = (innerWidth - WW * scale) / 2; oy = (innerHeight - WH * scale) / 2;
+}
+addEventListener('resize', resize); resize();
+
+// শহরের ছায়া-ছবি (সবসময় একই রকম)
+const skyline = []; { let x = -400, s = 7; while (x < 1500) { s = (s * 9301 + 49297) % 233280; const w = 50 + (s % 70); const h = 60 + ((s >> 3) % 140); skyline.push([x, w, h]); x += w + 4; } }
+function rr(x, y, w, h, r) { cx.beginPath(); if (cx.roundRect) cx.roundRect(x, y, w, h, r); else cx.rect(x, y, w, h); }
+function ln(x1, y1, x2, y2) { cx.beginPath(); cx.moveTo(x1, y1); cx.lineTo(x2, y2); cx.stroke(); }
+
+function background(t) {
+  const g = cx.createLinearGradient(0, 0, 0, GY);
+  g.addColorStop(0, '#1b1f4b'); g.addColorStop(.55, '#6b3b72'); g.addColorStop(1, '#f2a65a');
+  cx.fillStyle = g; cx.fillRect(-ox / scale - 5, -oy / scale - 5, innerWidth / scale + 10, GY + oy / scale + 10);
+  cx.fillStyle = '#ffe9a8'; cx.beginPath(); cx.arc(780, 150, 42, 0, 7); cx.fill();
+  cx.fillStyle = '#2a1f45';
+  for (const [x, w, h] of skyline) cx.fillRect(x, GY - h, w, h);
+  cx.fillStyle = 'rgba(255,220,150,.55)';
+  for (const [x, w, h] of skyline) for (let yy = GY - h + 12; yy < GY - 12; yy += 22) for (let xx = x + 8; xx < x + w - 10; xx += 16) if (((xx * 7 + yy * 13) | 0) % 5 === 0) cx.fillRect(xx, yy, 6, 9);
+  const gg = cx.createLinearGradient(0, GY, 0, WH + oy / scale);
+  gg.addColorStop(0, '#3b2a2a'); gg.addColorStop(1, '#1a1212');
+  cx.fillStyle = gg; cx.fillRect(-ox / scale - 5, GY, innerWidth / scale + 10, WH - GY + oy / scale + 10);
+  cx.fillStyle = 'rgba(255,255,255,.18)'; cx.fillRect(-ox / scale - 5, GY, innerWidth / scale + 10, 3);
+}
+
+function fighter(i, f, d, t) {
+  const col = i === 0 ? C0 : C1, dir = f.d;
+  // ছায়া
+  const sh = Math.max(.4, 1 - d.y / 220);
+  cx.fillStyle = 'rgba(0,0,0,.35)'; cx.beginPath(); cx.ellipse(d.x, GY + 5, 36 * sh, 8 * sh, 0, 0, 7); cx.fill();
+  cx.save();
+  cx.translate(d.x, GY - d.y); cx.scale(dir, 1);
+  if (f.s && Math.floor(t * 30) % 2) cx.globalAlpha = .55;
+  const air = d.y > 8, ext = f.a ? Math.sin(Math.min(1, f.p) * Math.PI) : 0;
+  const lean = f.s ? -16 : (f.b ? -2 : 5);
+  const swing = (d.mv > 0 && !air && !f.a) ? Math.sin(t * 16) * 16 : 0;
+  cx.lineCap = 'round'; cx.lineJoin = 'round'; cx.strokeStyle = col;
+  // পা
+  cx.lineWidth = 12;
+  ln(-4, -54, air ? -12 : -14 + swing, air ? -22 : -2);
+  let fx = 14 - swing, fy = -2;
+  if (f.a === 'kick') { fx = 14 + ext * 92; fy = -2 - ext * 66; } else if (air) { fx = 20; fy = -28; }
+  ln(4, -54, fx, fy);
+  // ধড়
+  cx.lineWidth = 17; ln(0, -54, lean, -98);
+  // মাথা
+  cx.fillStyle = '#f4c995'; cx.beginPath(); cx.arc(lean + 3, -118, 16, 0, 7); cx.fill();
+  cx.strokeStyle = col; cx.lineWidth = 6; ln(lean - 13, -123, lean + 19, -123);
+  // হাত
+  cx.lineWidth = 10;
+  ln(lean - 2, -94, lean + 8, -78);
+  let hx = lean + 24, hy = -96;
+  if (f.a === 'punch') { hx = lean + 22 + ext * 64; hy = -98; } else if (f.b) { hx = lean + 24; hy = -108; }
+  ln(lean + 2, -94, hx, hy);
+  cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(hx, hy, 8, 0, 7); cx.fill();
+  if (f.b) { cx.strokeStyle = 'rgba(190,230,255,.75)'; cx.lineWidth = 5; cx.beginPath(); cx.arc(lean + 30, -92, 44, -1.1, 1.1); cx.stroke(); }
+  cx.restore();
+  // নাম
+  cx.font = '800 15px ' + FONT; cx.textAlign = 'center'; cx.fillStyle = col;
+  cx.fillText(i === me ? '▼ তুমি' : 'বন্ধু', d.x, GY - d.y - 148);
+}
+
+function hud() {
+  if (!S) return;
+  const bars = [[30, 410, false], [560, 410, true]];
+  for (let i = 0; i < 2; i++) {
+    const [x, w, right] = bars[i], hp = S.f[i].hp, col = i === 0 ? C0 : C1;
+    cx.fillStyle = 'rgba(0,0,0,.5)'; rr(x - 3, 13, w + 6, 28, 8); cx.fill();
+    const fw = w * hp / 100;
+    cx.fillStyle = hp < 30 ? '#ef4444' : col;
+    rr(right ? x + w - fw : x, 16, fw, 22, 6); cx.fill();
+    cx.font = '800 16px ' + FONT; cx.textAlign = right ? 'right' : 'left'; cx.fillStyle = '#fff';
+    cx.fillText(i === me ? 'তুমি' : 'বন্ধু', right ? x + w : x, 62);
+    for (let k = 0; k < 2; k++) {
+      cx.beginPath(); cx.arc(right ? x + 14 + k * 20 : x + w - 14 - k * 20, 54, 7, 0, 7);
+      cx.fillStyle = k < S.w[i] ? '#fde047' : 'rgba(255,255,255,.2)'; cx.fill();
+    }
+  }
+  cx.fillStyle = 'rgba(0,0,0,.55)'; cx.beginPath(); cx.arc(500, 30, 28, 0, 7); cx.fill();
+  cx.font = '900 30px ' + FONT; cx.textAlign = 'center'; cx.fillStyle = S.tm <= 10 ? '#fca5a5' : '#fff';
+  cx.fillText(bn(S.tm), 500, 41);
+  cx.font = '700 13px ' + FONT; cx.fillStyle = '#e5e7eb'; cx.fillText('রাউন্ড ' + bn(S.rd), 500, 72);
+}
+function big(txt, size, col, y) {
+  cx.font = '900 ' + size + 'px ' + FONT; cx.textAlign = 'center'; cx.lineJoin = 'round';
+  cx.lineWidth = size / 6; cx.strokeStyle = 'rgba(0,0,0,.75)'; cx.strokeText(txt, 500, y);
+  cx.fillStyle = col; cx.fillText(txt, 500, y);
+}
+function spark(x, y, col, n) {
+  for (let i = 0; i < n; i++) parts.push({ x, y, vx: (Math.random() - .5) * 420, vy: -Math.random() * 300 - 40, l: .35 + Math.random() * .25, c: col });
+}
+
+let last = 0;
+function frame(ms) {
+  requestAnimationFrame(frame);
+  const t = ms / 1000, dt = Math.min(.05, t - last); last = t;
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cx.fillStyle = '#0b0f1a'; cx.fillRect(0, 0, innerWidth, innerHeight);
+  cx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
+  shake = Math.max(0, shake - dt * 30);
+  if (shake > 0) cx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
+  background(t);
+  if (S && S.ph !== 'wait') {
+    for (let i = 0; i < 2; i++) {
+      const f = S.f[i], d = disp[i];
+      const nx = d.x + (f.x - d.x) * .4;
+      d.mv = Math.abs(f.x - d.x) > 2 ? 1 : 0;
+      d.x = nx; d.y += (f.y - d.y) * .5;
+    }
+    for (let i = 0; i < 2; i++) fighter(i, S.f[i], disp[i], t);
+    for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 900 * dt; p.l -= dt; }
+    parts = parts.filter(p => p.l > 0);
+    for (const p of parts) { cx.fillStyle = p.c; cx.globalAlpha = Math.min(1, p.l * 3); cx.fillRect(p.x - 2, p.y - 2, 5, 5); }
+    cx.globalAlpha = 1;
+    hud();
+    if (S.ph === 'count') { big(bn(S.cd), 120, '#fde047', 230); big('তৈরি হও!', 30, '#fff', 290); }
+    else if (S.ph === 'fight' && flash > 0) { flash -= dt; big('লড়াই!', 90, '#fb923c', 230); }
+    else if (S.ph === 'end' || S.ph === 'match') {
+      big(S.rw === -1 ? 'ড্র!' : (S.why === 'time' ? 'সময় শেষ!' : 'কেও!'), 90, '#fde047', 220);
+      big(S.rw === -1 ? 'রাউন্ড আবার হবে' : (S.rw === me ? 'এই রাউন্ড তোমার!' : 'এই রাউন্ড বন্ধুর'), 28, '#fff', 275);
+    }
+  }
+}
+requestAnimationFrame(frame);
+
+/* ---------- শুরু ---------- */
+const q = new URLSearchParams(location.search).get('r');
+if (q) { autoJoin = q.toUpperCase().slice(0, 4); $('codeIn').value = autoJoin; }
+connect();
+})();
+</script>
+</body>
+</html>
