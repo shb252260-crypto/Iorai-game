@@ -67,7 +67,11 @@ input::placeholder{letter-spacing:0;font-weight:600;color:#6b7a99}
     <h1>⚔️ লড়াই</h1>
     <p>দুই ফোনে মুখোমুখি ফাইটিং। ৩ রাউন্ডের মধ্যে যে আগে ২ রাউন্ড জিতবে সে-ই বিজয়ী।</p>
     <div class="err" id="menuErr"></div>
-    <button class="btn go" id="bCreate">নতুন ঘর বানাও</button>
+    <button class="btn go" id="bBot">🤖 রোবটের সাথে খেলো</button>
+    <button class="btn" id="bStyle">🎭 চরিত্র বাছো</button>
+    <button class="btn" id="bFfa">👥 ৩-৭ জনের লড়াই</button>
+    <select id="rounds" class="btn"><option value="5">৫ রাউন্ড</option><option value="6">৬ রাউন্ড</option><option value="7">৭ রাউন্ড</option></select>
+    <button class="btn" id="bCreate">নতুন ঘর বানাও</button>
     <div class="sep">অথবা বন্ধুর দেওয়া কোড লেখো</div>
     <div class="row">
       <input id="codeIn" maxlength="4" placeholder="কোড" autocomplete="off" autocapitalize="characters">
@@ -100,7 +104,9 @@ input::placeholder{letter-spacing:0;font-weight:600;color:#6b7a99}
   </div>
 </div>
 
-<div class="bar"><button id="bSet">⚙️ সেটিংস</button><button id="bMic">🔇 মাইক বন্ধ</button></div>
+<div class="bar"><button id="bQuit" class="hidden">✖ বের হও</button><button id="bHeal" class="hidden">❤️ রিচার্জ</button><button id="bSet">⚙️ সেটিংস</button><button id="bMic">🔇 মাইক বন্ধ</button></div>
+<div id="vLobby" class="overlay hidden"><div class="card"><p id="lobbyInfo" style="user-select:text"></p>
+  <button class="btn" id="bInvite">লিঙ্ক শেয়ার করো</button><button class="btn go" id="bStart">খেলা শুরু</button><button class="btn" id="bLeave">বের হও</button></div></div>
 <div id="vSet" class="overlay hidden"><div class="card"><div id="setRows"></div><button class="btn go" id="bSetClose">ঠিক আছে</button></div></div>
 
 <div id="rot">📱↻<br>ফোনটা আড়াআড়ি (ল্যান্ডস্কেপ) করে ধরো</div>
@@ -114,12 +120,16 @@ const bn = n => String(n).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d
 const FONT = '"Noto Sans Bengali","Hind Siliguri","Kalpurush","Siyam Rupali",system-ui,sans-serif';
 const opt = { q: 1, music: 1, tune: 0, vol: 1, sfx: 1 };
 try { Object.assign(opt, JSON.parse(localStorage.getItem('lorai-opt'))); } catch (e) {}
+if (opt.q > 2) opt.q = 0;
+if (opt.st !== 1) opt.st = 0;
+let roomStyle = null, ffa = false;
+const COLS = ['#38bdf8', '#fb7185', '#4ade80', '#fbbf24', '#a78bfa', '#fb923c', '#f472b6'];
 const C0 = '#38bdf8', C1 = '#fb7185';
 const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
 
 /* ---------- নেটওয়ার্ক ---------- */
 let noteUntil = 0, myKey = '', ws = null, me = -1, roomCode = '', S = null, autoJoin = null, wantFull = true;
-function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+function send(o) { if (bot) return botInput(o); if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 function connect() {
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
   ws.onopen = () => {
@@ -129,6 +139,7 @@ function connect() {
   };
   ws.onmessage = e => handle(JSON.parse(e.data));
   ws.onclose = () => {
+    if (bot) { setTimeout(connect, 5000); return; }
     $('conn').textContent = 'সংযোগ কেটে গেছে — আবার জোড়া হচ্ছে…';
     $('conn').classList.remove('hidden');
     setTimeout(connect, 1500);
@@ -141,12 +152,24 @@ function show(v) {
   $('vMenu').classList.toggle('hidden', v !== 'menu');
   $('vWait').classList.toggle('hidden', v !== 'wait');
   $('vMatch').classList.toggle('hidden', v !== 'match');
+  $('vLobby').classList.toggle('hidden', v !== 'lobby');
+  const multi = ffa && v === 'game';
+  $('bHeal').classList.toggle('hidden', !multi); $('bMic').classList.toggle('hidden', ffa);
+  if (ffa) $('bQuit').classList.toggle('hidden', !multi);
+  else if (v === 'menu') $('bQuit').classList.add('hidden');
   const game = v === 'game' || v === 'match';
   document.body.classList.toggle('ingame', game);
   $('pad').classList.toggle('hidden', !(game && isTouch));
 }
 function handle(m) {
-  if (m.t === 'room') {
+  if (m.t === 'room' && m.ffa) {
+    ffa = true; roomStyle = m.st; me = m.you; roomCode = m.code; myKey = m.key; closeVoice();
+    $('lobbyInfo').textContent = 'কোড: ' + m.code + ' · ' + location.origin + '/?r=' + m.code + ' · ঢুকেছে ' + bn(m.n) + ' জন · ' + bn(m.rounds) + ' রাউন্ড';
+    $('linkShow').textContent = location.origin + '/?r=' + m.code;
+    $('bStart').classList.toggle('hidden', me !== 0); $('bStart').disabled = m.n < 3;
+    if (m.lobby) { S = null; show('lobby'); }
+  } else if (m.t === 'room') {
+    ffa = false; roomStyle = m.st;
     const back = myKey === m.key;
     me = m.you; roomCode = m.code; myKey = m.key;
     if (back) { closeVoice(); if (mic) setTimeout(peer, 500); }
@@ -159,6 +182,7 @@ function handle(m) {
   } else if (m.t === 'err') {
     $('menuErr').textContent = m.m; show('menu');
   } else if (m.t === 'left') {
+    ffa = false; roomStyle = null;
     closeVoice(); myKey = ''; S = null; $('conn').classList.add('hidden'); me = -1; show('menu');
     $('menuErr').textContent = 'বন্ধু বেরিয়ে গেছে। নতুন ঘর বানাও।';
   } else if (m.t === 'rtc') {
@@ -168,19 +192,20 @@ function handle(m) {
     $('conn').textContent = 'বন্ধুর সংযোগ কেটেছে — অপেক্ষা করছি…';
     $('conn').classList.remove('hidden');
   } else if (m.t === 's') {
+    if (!bot && !myKey) return; // ঘর ছাড়ার পরে আসা পুরোনো খবর বাদ
     if (Date.now() > noteUntil) $('conn').classList.add('hidden');
-    if (mic && !pc) peer();
+    if (mic && !pc && !bot && !m.ffa) peer();
     onState(m);
   }
 }
 
 /* ---------- খেলার অবস্থা ---------- */
-const disp = [{ x: 300, y: 0, mv: 0 }, { x: 700, y: 0, mv: 0 }];
+const disp = COLS.map((c, i) => ({ x: i ? 700 : 300, y: 0, mv: 0 }));
 let flash = 0, shake = 0, parts = [];
 function onState(m) {
   const prev = S ? S.ph : null;
   S = m;
-  if (m.ph === 'count' && prev !== 'count') { disp[0].x = m.f[0].x; disp[1].x = m.f[1].x; disp[0].y = disp[1].y = 0; }
+  if (m.ph === 'count' && prev !== 'count') m.f.forEach((f, i) => { disp[i].x = f.x; disp[i].y = 0; });
   if (m.ph === 'fight' && prev !== 'fight') { flash = 0.9; beep(520, .18, 'triangle', .1); }
   if (m.ph === 'end' && prev !== 'end') { beep(m.rw === me ? 700 : 200, .4, 'sawtooth', .08); }
   for (const e of m.ev) {
@@ -191,10 +216,15 @@ function onState(m) {
     beep(e.b ? 900 : (e.k === 'kick' ? 110 : 150), .09, 'square', .09);
     if (e.i === me && !e.b && navigator.vibrate) navigator.vibrate(35);
   }
-  if (m.ph === 'match') {
+  if (m.ph === 'match' && m.ffa) {
+    $('mTitle').textContent = m.mw.includes(me) ? (m.mw.length > 1 ? '🤝 যৌথ বিজয়ী!' : '🏆 তুমি জিতেছ!') : '🏆 খেলোয়াড় ' + m.mw.map(i => bn(i + 1)).join(', ') + ' জিতেছে';
+    $('mScore').textContent = m.f.map((f, i) => (i === me ? 'তুমি' : 'খে' + bn(i + 1)) + ': ' + bn(f.sc)).join(' · ');
+    $('bRematch').textContent = 'আবার খেলো'; $('bRematch').disabled = false;
+    show('match');
+  } else if (m.ph === 'match') {
     $('mTitle').textContent = m.mw === me ? '🏆 তুমি জিতেছ!' : '😵 তুমি হেরেছ';
     const mine = m.w[me], theirs = m.w[1 - me];
-    $('mScore').textContent = 'তুমি ' + bn(mine) + ' — ' + bn(theirs) + ' বন্ধু';
+    $('mScore').textContent = 'তুমি ' + bn(mine) + ' — ' + bn(theirs) + (bot ? ' রোবট' : ' বন্ধু');
     const voted = m.rm[me];
     $('bRematch').textContent = voted ? 'বন্ধুর জন্য অপেক্ষা…' : 'আবার খেলো';
     $('bRematch').disabled = voted;
@@ -293,7 +323,7 @@ function goFull() {
     if (el.requestFullscreen && isTouch) el.requestFullscreen().then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} }).catch(() => {});
   } catch (e) {}
 }
-$('bCreate').onclick = () => { goFull(); $('menuErr').textContent = ''; send({ t: 'create' }); };
+$('bCreate').onclick = () => { goFull(); $('menuErr').textContent = ''; send({ t: 'create', st: opt.st }); };
 $('bJoin').onclick = () => {
   goFull();
   const c = $('codeIn').value.trim().toUpperCase();
@@ -302,7 +332,7 @@ $('bJoin').onclick = () => {
 };
 $('codeIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('bJoin').click(); });
 $('bCancel').onclick = () => { myKey = ''; send({ t: 'leave' }); show('menu'); };
-$('bExit').onclick = () => { closeVoice(); myKey = ''; send({ t: 'leave' }); S = null; show('menu'); };
+$('bExit').onclick = () => { closeVoice(); myKey = ''; send({ t: 'leave' }); S = null; ffa = false; roomStyle = null; show('menu'); };
 $('bRematch').onclick = () => send({ t: 'rematch' });
 $('bShare').onclick = async () => {
   const url = $('linkShow').textContent;
@@ -428,11 +458,11 @@ if (R) {
   for (let i = 0; i < 6; i++) { const c = ball(34, '#ffffff', scene, -200 + i * 280, 330 + (i % 2) * 40, -800); c.scale.set(2.2, .8, 1); }
   for (const x of scene.children.slice(before)) extras.push(x);
   for (const x of scene.children) if (x.geometry === crowd) extras.push(x);
-  models = [makeFighter(C0, '#1d4e89'), makeFighter(C1, '#8c2440')];
+  
 }
 
 function resize() {
-  dpr = Math.min(devicePixelRatio || 1, [.8, 1.1, 1.6][opt.q]);
+  dpr = Math.min(devicePixelRatio || 1, [.8, 1.1, 1.6, 1][opt.q]);
   cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr);
   scale = Math.min(innerWidth / WW, innerHeight / WH);
   ox = (innerWidth - WW * scale) / 2; oy = (innerHeight - WH * scale) / 2;
@@ -450,6 +480,13 @@ function rr(x, y, w, h, r) { cx.beginPath(); if (cx.roundRect) cx.roundRect(x, y
 
 function hud() {
   if (!S) return;
+  if (S.ffa) {
+    const f = S.f[me];
+    big(bn(S.tm) + ' · রাউন্ড ' + bn(S.rd) + '/' + bn(S.max), 24, '#fff', 40);
+    $('bHeal').textContent = '❤️ রিচার্জ ' + bn(f.hl);
+    $('bHeal').disabled = !f.hl || f.hp <= 0 || f.hp >= 200;
+    return;
+  }
   const bars = [[30, 410, false], [560, 410, true]];
   for (let i = 0; i < 2; i++) {
     const [x, w, right] = bars[i], hp = S.f[i].hp, col = i === 0 ? C0 : C1;
@@ -458,7 +495,7 @@ function hud() {
     cx.fillStyle = hp < 30 ? '#ef4444' : col;
     rr(right ? x + w - fw : x, 16, fw, 22, 6); cx.fill();
     cx.font = '800 16px ' + FONT; cx.textAlign = right ? 'right' : 'left'; cx.fillStyle = '#fff';
-    cx.fillText(i === me ? 'তুমি' : 'বন্ধু', right ? x + w : x, 62);
+    cx.fillText(i === me ? 'তুমি' : (bot ? 'রোবট' : 'বন্ধু'), right ? x + w : x, 62);
     for (let k = 0; k < 2; k++) {
       cx.beginPath(); cx.arc(right ? x + 14 + k * 20 : x + w - 14 - k * 20, 54, 7, 0, 7);
       cx.fillStyle = k < S.w[i] ? '#fde047' : 'rgba(255,255,255,.2)'; cx.fill();
@@ -474,6 +511,58 @@ function big(txt, size, col, y) {
   cx.lineWidth = size / 6; cx.strokeStyle = 'rgba(0,0,0,.75)'; cx.strokeText(txt, 500, y);
   cx.fillStyle = col; cx.fillText(txt, 500, y);
 }
+// শহরের ছায়া-ছবি (সবসময় একই রকম)
+const skyline = []; { let x = -400, s = 7; while (x < 1500) { s = (s * 9301 + 49297) % 233280; const w = 50 + (s % 70); const h = 60 + ((s >> 3) % 140); skyline.push([x, w, h]); x += w + 4; } }
+function ln(x1, y1, x2, y2) { cx.beginPath(); cx.moveTo(x1, y1); cx.lineTo(x2, y2); cx.stroke(); }
+
+let bgCache = null;
+function background() {
+  if (!bgCache || bgCache.width !== cv.width || bgCache.height !== cv.height) {
+    paintBackground();
+    bgCache = document.createElement('canvas'); bgCache.width = cv.width; bgCache.height = cv.height;
+    bgCache.getContext('2d').drawImage(cv, 0, 0);
+  } else { cx.save(); cx.setTransform(1, 0, 0, 1, 0, 0); cx.drawImage(bgCache, 0, 0); cx.restore(); }
+}
+function paintBackground() {
+  const g = cx.createLinearGradient(0, 0, 0, GY);
+  g.addColorStop(0, '#1b1f4b'); g.addColorStop(.55, '#6b3b72'); g.addColorStop(1, '#f2a65a');
+  cx.fillStyle = g; cx.fillRect(-ox / scale - 5, -oy / scale - 5, innerWidth / scale + 10, GY + oy / scale + 10);
+  cx.fillStyle = '#ffe9a8'; cx.beginPath(); cx.arc(780, 150, 42, 0, 7); cx.fill();
+  cx.fillStyle = '#2a1f45';
+  for (const [x, w, h] of skyline) cx.fillRect(x, GY - h, w, h);
+  cx.fillStyle = 'rgba(255,220,150,.55)';
+  for (const [x, w, h] of skyline) for (let yy = GY - h + 12; yy < GY - 12; yy += 22) for (let xx = x + 8; xx < x + w - 10; xx += 16) if (((xx * 7 + yy * 13) | 0) % 5 === 0) cx.fillRect(xx, yy, 6, 9);
+  const gg = cx.createLinearGradient(0, GY, 0, WH + oy / scale);
+  gg.addColorStop(0, '#3b2a2a'); gg.addColorStop(1, '#1a1212');
+  cx.fillStyle = gg; cx.fillRect(-ox / scale - 5, GY, innerWidth / scale + 10, WH - GY + oy / scale + 10);
+  cx.fillStyle = 'rgba(255,255,255,.18)'; cx.fillRect(-ox / scale - 5, GY, innerWidth / scale + 10, 3);
+}
+
+function fighter2d(i, f, d, t) {
+  const col = COLS[i];
+  cx.fillStyle = 'rgba(0,0,0,.35)'; cx.beginPath(); cx.ellipse(d.x, GY + 5, 36, 8, 0, 0, 7); cx.fill();
+  cx.save(); cx.translate(d.x, GY - d.y); cx.scale(f.d, 1); cx.lineCap = 'round';
+  const air = d.y > 8, ext = f.a ? Math.sin(Math.min(1, f.p) * Math.PI) : 0, lean = f.s ? -16 : 5;
+  const swing = d.mv && !air && !f.a ? Math.sin(t * 16) * 16 : 0;
+  const limb = (x1, y1, x2, y2, w, c) => { cx.strokeStyle = '#1a1020'; cx.lineWidth = w + 6; ln(x1, y1, x2, y2); cx.strokeStyle = c; cx.lineWidth = w; ln(x1, y1, x2, y2); };
+  const dot = (x, y, r, c) => { cx.beginPath(); cx.arc(x, y, r, 0, 7); cx.fillStyle = c; cx.fill(); cx.lineWidth = 3; cx.strokeStyle = '#1a1020'; cx.stroke(); };
+  let fx = 18 - swing, fy = -8;
+  if (f.a === 'kick') { fx = 16 + ext * 86; fy = -8 - ext * 62; } else if (air) { fx = 22; fy = -30; }
+  limb(-6, -52, -18 + swing, air ? -26 : -8, 16, '#33415c'); limb(8, -52, fx, fy, 16, '#33415c');
+  dot(-16 + swing, air ? -24 : -7, 11, '#222'); dot(fx + 4, fy, 11, '#222');
+  limb(0, -60, lean, -88, 40, col);
+  const hx = lean + 4, hy = -130;
+  dot(hx, hy, 29, '#ffcf9e');
+  limb(hx - 25, hy - 15, hx + 22, hy - 18, 9, col);
+  dot(hx + 10, hy - 3, 7, '#fff'); dot(hx + 13, hy - 3, 2, '#111');
+  limb(hx + 4, hy - 13, hx + 19, hy - 9, 1, '#111');
+  dot(hx + 16, hy + 14, f.s || f.a ? 6 : 3, '#7a1f2b');
+  let px = lean + 32, py = -88;
+  if (f.a === 'punch') { px = lean + 28 + ext * 62; py = -94; } else if (f.b) { px = lean + 32; py = -112; }
+  limb(lean, -88, px, py, 12, '#ffcf9e'); dot(px, py, f.a === 'punch' ? 13 + ext * 7 : 13, col);
+  if (f.b) { cx.strokeStyle = 'rgba(190,230,255,.8)'; cx.lineWidth = 5; cx.beginPath(); cx.arc(lean + 34, -95, 52, -1.1, 1.1); cx.stroke(); }
+  cx.restore();
+}
 function star(x, y, r, col, rot) {
   cx.beginPath();
   for (let i = 0; i < 10; i++) { const a = rot + i * Math.PI / 5, q = i % 2 ? r * .45 : r; cx.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
@@ -487,36 +576,43 @@ function spark(x, y, col, n) {
 let last = 0, frames = 0, since = 0, fps = 0;
 function frame(ms) {
   requestAnimationFrame(frame);
-  if (!opt.q && ms / 1000 - last < .03) return;
+  if (ms / 1000 - last < (S ? .031 : .1)) return;
   const t = ms / 1000, dt = Math.min(.05, t - last); last = t;
   frames++; if (t - since >= 1) { fps = Math.round(frames / (t - since)); frames = 0; since = t; }
   const ease = 1 - Math.pow(.6, dt * 60);
   const live = S && S.ph !== 'wait';
   shake = Math.max(0, shake - dt * 30);
   const sx = (Math.random() - .5) * shake, sy = (Math.random() - .5) * shake;
-  if (live) for (let i = 0; i < 2; i++) {
+  const n = live ? S.f.length : 2;
+  if (live) for (let i = 0; i < n; i++) {
     const f = S.f[i], d = disp[i];
     d.mv = Math.abs(f.x - d.x) > 2 ? 1 : 0;
     d.x += (f.x - d.x) * ease; d.y += (f.y - d.y) * ease;
   }
-  if (R) {
+  const flat = !R || (roomStyle ?? opt.st) === 0;
+  if (R) R.domElement.style.display = flat ? 'none' : '';
+  if (!flat) {
+    while (models.length < n) models.push(makeFighter(COLS[models.length], '#33415c'));
     models.forEach((F, i) => {
-      F.g.visible = F.shadow.visible = true;
-      pose(F, live ? S.f[i] : { d: i ? -1 : 1, a: null, p: 0 }, disp[i], t);
+      F.g.visible = F.shadow.visible = i < n && !(live && S.f[i].hp <= 0);
+      if (i < n) pose(F, live ? S.f[i] : { d: i ? -1 : 1, a: null, p: 0 }, disp[i], t);
     });
     cam.position.set(500 - sx, GY - WH / 2 + sy, D);
     R.render(scene, cam);
   }
   cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, cv.width, cv.height);
   cx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
-  if (!R) big('এই ফোনে থ্রিডি চালু হলো না', 36, '#fff', 200);
+  if (flat) { background(t); if (live) for (let i = 0; i < n; i++) if (S.f[i].hp > 0) fighter2d(i, S.f[i], disp[i], t); }
   if (!live) return;
-  for (let i = 0; i < 2; i++) {
-    const d = disp[i];
-    cx.font = '800 17px ' + FONT; cx.textAlign = 'center'; cx.lineWidth = 4; cx.strokeStyle = '#1a1020'; cx.fillStyle = i ? C1 : C0;
-    const name = i === me ? '▼ তুমি' : 'বন্ধু';
-    cx.strokeText(name, d.x, GY - d.y - 188); cx.fillText(name, d.x, GY - d.y - 188);
-    if (S.f[i].s) for (let k = 0; k < 3; k++) { const a = t * 7 + k * 2.1; star(d.x + Math.cos(a) * 34, GY - d.y - 178 + Math.sin(a) * 10, 9, '#ffe14d', a); }
+  for (let i = 0; i < n; i++) {
+    const d = disp[i], f = S.f[i];
+    if (f.hp <= 0) continue;
+    const y = GY - d.y - 186 - (ffa && i % 2 ? 30 : 0);
+    cx.font = '800 17px ' + FONT; cx.textAlign = 'center'; cx.lineWidth = 4; cx.strokeStyle = '#1a1020'; cx.fillStyle = COLS[i];
+    const name = i === me ? '▼ তুমি' : ffa ? 'খে' + bn(i + 1) + ' ★' + bn(f.sc) : (bot ? 'রোবট' : 'বন্ধু');
+    cx.strokeText(name, d.x, y); cx.fillText(name, d.x, y);
+    if (ffa) { cx.fillStyle = '#111'; cx.fillRect(d.x - 32, y + 5, 64, 8); cx.fillStyle = COLS[i]; cx.fillRect(d.x - 31, y + 6, 62 * f.hp / 200, 6); }
+    if (f.s) for (let k = 0; k < 3; k++) { const a = t * 7 + k * 2.1; star(d.x + Math.cos(a) * 34, GY - d.y - 170 + Math.sin(a) * 10, 9, '#ffe14d', a); }
   }
   for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 900 * dt; p.l -= dt; }
   parts = parts.filter(p => p.l > 0);
@@ -534,9 +630,11 @@ function frame(ms) {
   cx.font = '600 12px ' + FONT; cx.textAlign = 'center'; cx.fillStyle = '#fff'; cx.fillText('FPS ' + fps, 500, 90);
   if (S.ph === 'count') { big(bn(S.cd), 120, '#fde047', 230); big('তৈরি হও!', 30, '#fff', 290); }
   else if (S.ph === 'fight' && flash > 0) { flash -= dt; big('লড়াই!', 90, '#fb923c', 230); }
-  else if (S.ph === 'end' || S.ph === 'match') {
+  else if (S.ffa && (S.ph === 'end' || S.ph === 'match')) {
+    big(S.rw < 0 ? 'ড্র!' : S.rw === me ? 'রাউন্ড তোমার!' : 'রাউন্ড খেলোয়াড় ' + bn(S.rw + 1) + '-এর', 60, '#fde047', 220);
+  } else if (S.ph === 'end' || S.ph === 'match') {
     big(S.rw === -1 ? 'ড্র!' : (S.why === 'time' ? 'সময় শেষ!' : 'কেও!'), 90, '#fde047', 220);
-    big(S.rw === -1 ? 'রাউন্ড আবার হবে' : (S.rw === me ? 'এই রাউন্ড তোমার!' : 'এই রাউন্ড বন্ধুর'), 28, '#fff', 275);
+    big(S.rw === -1 ? 'রাউন্ড আবার হবে' : (S.rw === me ? 'এই রাউন্ড তোমার!' : (bot ? 'এই রাউন্ড রোবটের' : 'এই রাউন্ড বন্ধুর')), 28, '#fff', 275);
   }
 }
 requestAnimationFrame(frame);
@@ -544,6 +642,7 @@ requestAnimationFrame(frame);
 /* ---------- সেটিংস ---------- */
 const ROWS = [
   ['q', 'গ্রাফিক্স', ['লো', 'মিডিয়াম', 'হাই']],
+  ['st', 'চরিত্র (ঘর যে বানায় তার পছন্দ)', ['2D কার্টুন', '3D মানুষ']],
   ['music', 'মিউজিক', ['বন্ধ', 'চালু']],
   ['tune', 'গান', ['নিজে থেকে', 'শান্ত', 'লড়াই', 'ঝড়']],
   ['vol', 'গানের আওয়াজ', ['কম', 'মাঝারি', 'বেশি']],
@@ -627,7 +726,7 @@ async function onRtc(d) {
   } catch (e) {}
 }
 $('bMic').onclick = async () => {
-  if (!S) { note('বন্ধু ঘরে ঢোকার পরে মাইক চালু করো'); return; }
+  if (!S || bot) { note('বন্ধু ঘরে ঢোকার পরে মাইক চালু করো'); return; }
   if (!mic) {
     try {
       mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
@@ -639,6 +738,192 @@ $('bMic').onclick = async () => {
   mic.getTracks().forEach(tr => { tr.enabled = micOn; });
   micLabel();
 };
+
+/* ---------- রোবটের সাথে খেলা (ইন্টারনেট ছাড়াই চলে) ---------- */
+const G = (() => {
+const ROUND_TIME = 60, WINS_NEEDED = 2;
+const W = 1000;          // মাঠের চওড়া
+const SPEED = 280;       // চলার গতি (পিক্সেল/সেকেন্ড)
+const JUMP = 760;        // লাফের জোর
+const GRAV = 2000;
+const ATK = {
+  punch: { tot: 0.30, a0: 0.08, a1: 0.18, rng: 85,  dmg: 7,  stun: 0.30, kb: 50 },
+  kick:  { tot: 0.50, a0: 0.18, a1: 0.32, rng: 115, dmg: 13, stun: 0.42, kb: 110 },
+};
+const clampX = x => Math.max(45, Math.min(W - 45, x));
+
+function newFighter(i) {
+  return { x: i === 0 ? 300 : 700, y: 0, vy: 0, hp: 100, face: i === 0 ? 1 : -1,
+           mx: 0, jump: false, block: false, blk: false,
+           act: null, actT: 0, hit: false, stun: 0, inv: 0 };
+}
+const rooms = new Map();
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function makeCode() {
+  for (;;) {
+    let s = '';
+    for (let i = 0; i < 4; i++) s += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+    if (!rooms.has(s)) return s;
+  }
+}
+function newRoom(code) {
+  return { code, pl: [null, null], keys: [null, null], timer: [null, null], ph: 'wait', t: 0, tm: ROUND_TIME, rd: 1, w: [0, 0],
+           f: [newFighter(0), newFighter(1)], rw: -1, why: '', mw: -1, rm: [false, false], ev: [] };
+}
+function startRound(r) {
+  r.f = [newFighter(0), newFighter(1)];
+  r.ph = 'count'; r.t = 3; r.tm = ROUND_TIME; r.rw = -1; r.why = ''; r.ev = [];
+}
+
+function sim(r, dt, live) {
+  const [a, b] = r.f;
+  for (let i = 0; i < 2; i++) {
+    const f = r.f[i], o = r.f[1 - i];
+    f.inv = Math.max(0, f.inv - dt);
+    if (f.stun > 0) f.stun -= dt;
+    else if (f.act) {
+      f.actT += dt;
+      if (f.actT >= ATK[f.act].tot) { f.act = null; f.actT = 0; }
+    }
+    f.blk = live && f.block && f.y === 0 && !f.act && f.stun <= 0;
+    if (!f.act && f.stun <= 0) f.face = o.x >= f.x ? 1 : -1;
+    if (live && f.stun <= 0 && !f.act && !f.blk) {
+      f.x += f.mx * SPEED * dt;
+      if (f.jump && f.y === 0) f.vy = JUMP;
+    }
+    if (f.y > 0 || f.vy > 0) {
+      f.vy -= GRAV * dt; f.y += f.vy * dt;
+      if (f.y <= 0) { f.y = 0; f.vy = 0; }
+    }
+  }
+  // দুজন একই জায়গায় ঢুকে যেতে পারবে না
+  const dx = b.x - a.x, minGap = 48;
+  if (Math.abs(dx) < minGap && Math.abs(a.y - b.y) < 70) {
+    const s = dx >= 0 ? 1 : -1, push = (minGap - Math.abs(dx)) / 2;
+    a.x -= s * push; b.x += s * push;
+  }
+  a.x = clampX(a.x); b.x = clampX(b.x);
+  if (!live) return;
+  // আঘাত
+  for (let i = 0; i < 2; i++) {
+    const f = r.f[i], o = r.f[1 - i];
+    if (!f.act || f.hit) continue;
+    const A = ATK[f.act];
+    if (f.actT < A.a0 || f.actT > A.a1) continue;
+    const front = (o.x - f.x) * f.face > 0;
+    if (front && Math.abs(o.x - f.x) <= A.rng && Math.abs(o.y - f.y) < 90) {
+      f.hit = true;
+      if (o.inv > 0) continue;
+      const blocked = o.blk;
+      if (blocked) {
+        o.hp -= A.dmg * 0.15;
+        o.x = clampX(o.x + f.face * A.kb * 0.25);
+      } else {
+        o.hp -= A.dmg;
+        o.stun = A.stun; o.inv = A.stun + 0.25; o.act = null; o.actT = 0;
+        o.x = clampX(o.x + f.face * A.kb);
+      }
+      r.ev.push({ i: 1 - i, x: Math.round(o.x), y: Math.round(o.y), b: blocked ? 1 : 0, k: f.act });
+    }
+  }
+}
+
+function step(r, dt) {
+  if (r.ph === 'count') {
+    sim(r, dt, false);
+    r.t -= dt;
+    if (r.t <= 0) { r.ph = 'fight'; r.t = 0; }
+  } else if (r.ph === 'fight') {
+    r.tm -= dt;
+    sim(r, dt, true);
+    const [a, b] = r.f;
+    if (a.hp <= 0 || b.hp <= 0 || r.tm <= 0) {
+      let w = -1, why = 'ko';
+      if (a.hp <= 0 || b.hp <= 0) {
+        if (a.hp <= 0 && b.hp > 0) w = 1;
+        else if (b.hp <= 0 && a.hp > 0) w = 0;
+      } else {
+        why = 'time';
+        if (a.hp > b.hp) w = 0; else if (b.hp > a.hp) w = 1;
+      }
+      r.ph = 'end'; r.t = 2.8; r.rw = w; r.why = why;
+      if (w >= 0) r.w[w]++;
+      r.f[0].mx = r.f[1].mx = 0;
+    }
+  } else if (r.ph === 'end') {
+    sim(r, dt, false);
+    r.t -= dt;
+    if (r.t <= 0) {
+      if (r.w[0] >= WINS_NEEDED || r.w[1] >= WINS_NEEDED) {
+        r.ph = 'match'; r.mw = r.w[0] >= WINS_NEEDED ? 0 : 1; r.rm = [false, false];
+      } else { r.rd++; startRound(r); }
+    }
+  }
+}
+function snapshot(r) {
+  return {
+    t: 's', ph: r.ph, cd: Math.ceil(Math.max(0, r.t)), tm: Math.ceil(Math.max(0, r.tm)),
+    rd: r.rd, w: r.w, rw: r.rw, why: r.why, mw: r.mw, rm: r.rm, ev: r.ev,
+    f: r.f.map(f => ({
+      x: Math.round(f.x), y: Math.round(f.y), hp: Math.max(0, Math.round(f.hp)),
+      a: f.act, p: f.act ? +(f.actT / ATK[f.act].tot).toFixed(2) : 0,
+      s: f.stun > 0 ? 1 : 0, b: f.blk ? 1 : 0, d: f.face,
+    })),
+  };
+}
+
+return { ATK, newRoom, startRound, step, snapshot };
+})();
+let bot = null, level = .2;
+try { level = Number(localStorage.getItem('lorai-level')) || .2; } catch (e) {}
+function learn(d) {
+  level = Math.max(.05, Math.min(1, level + d));
+  try { localStorage.setItem('lorai-level', level); } catch (e) {}
+}
+function startBot() {
+  send({ t: 'leave' }); closeVoice(); ffa = false; roomStyle = null; myKey = ''; me = 0; S = null;
+  bot = G.newRoom('BOT'); G.startRound(bot); bot.think = 0; bot.last = performance.now();
+  $('bQuit').classList.remove('hidden'); $('conn').classList.add('hidden');
+}
+function stopBot() { bot = null; S = null; $('bQuit').classList.add('hidden'); show('menu'); }
+function botInput(o) {
+  const f = bot.f[0];
+  if (o.t === 'in') { f.mx = o.mx; f.jump = o.jump; f.block = o.block; }
+  else if (o.t === 'atk' && bot.ph === 'fight' && !f.act && f.stun <= 0 && !f.block) { f.act = o.k; f.actT = 0; f.hit = false; }
+  else if (o.t === 'rematch' && bot.ph === 'match') { bot.w = [0, 0]; bot.rd = 1; bot.mw = -1; G.startRound(bot); }
+  else if (o.t === 'leave') stopBot();
+}
+function think() {
+  const p = bot.f[0], f = bot.f[1], d = Math.abs(p.x - f.x), to = p.x < f.x ? -1 : 1, r = Math.random;
+  f.mx = 0; f.jump = false; f.block = false;
+  if (p.act && d < 140 && r() < level * .75) { f.block = true; return; }
+  if (d > 105) { f.mx = r() < .45 + level * .5 ? to : 0; f.jump = r() < level * .08; return; }
+  if (r() < .25 + level * .65) {
+    if (!f.act && f.stun <= 0) { f.act = d <= 80 && r() < .7 ? 'punch' : 'kick'; f.actT = 0; f.hit = false; }
+  } else if (r() < .4) f.mx = -to;
+}
+setInterval(() => {
+  if (!bot) return;
+  const now = performance.now(), dt = Math.min(.05, (now - bot.last) / 1000);
+  bot.last = now;
+  if (document.hidden) return;
+  if (bot.ph === 'fight' && (bot.think -= dt) <= 0) { think(); bot.think = .55 - level * .4; }
+  const before = bot.ph;
+  G.step(bot, dt);
+  for (const e of bot.ev) if (!e.b) learn(e.i === 1 ? .008 : -.005);
+  if (before === 'fight' && bot.ph === 'end' && bot.rw >= 0) learn(bot.rw === 0 ? .15 : -.1);
+  const msg = G.snapshot(bot); bot.ev = [];
+  handle(msg);
+}, 33);
+$('bBot').onclick = () => { goFull(); startBot(); };
+$('bQuit').onclick = () => (bot ? stopBot() : $('bExit').click());
+$('bFfa').onclick = () => { goFull(); $('menuErr').textContent = ''; send({ t: 'create', ffa: 1, rounds: +$('rounds').value, st: opt.st }); };
+$('bStart').onclick = () => send({ t: 'start' });
+$('bInvite').onclick = () => $('bShare').click();
+$('bLeave').onclick = () => $('bExit').click();
+$('bHeal').onclick = () => send({ t: 'heal' });
+$('bStyle').onclick = () => $('bSet').click();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
 /* ---------- শুরু ---------- */
 const q = new URLSearchParams(location.search).get('r');
